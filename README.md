@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/built%20with-AI%20assistance-c2ec3a?labelColor=0f1f1b" alt="Built with AI assistance">
 </p>
 
-<p align="center">A personal music player for Windows with a cel-shaded look. · <a href="#ai-assistance">AI assistance</a></p>
+<p align="center">A personal music player for Windows with a cel-shaded look.</p>
 
 Onda plays a local library of legally owned music (Bandcamp, Qobuz, ripped CDs). Later it will serve the same library to an iPhone through a Subsonic-compatible server over Tailscale.
 
@@ -31,11 +31,7 @@ npm run tauri dev
 
 ## AI assistance
 
-Onda is designed and directed by Yassin Farkhani Erroussi, and built with the help of AI.
-
-- **Visual design**: the cel-shaded visual identity, the design system (colours, type, components) and the mockups of every screen were created with Claude (Anthropic) in claude.ai, through iteration and review by Yassin.
-- **Code**: written with the assistance of Claude Code. Every change is reviewed, tested and committed by Yassin.
-- **Decisions**: architecture, scope, features and trade-offs are Yassin's; see [`docs/decisions.md`](docs/decisions.md).
+The visual design and logo were made with AI tools, mainly Claude, and the code is written with Claude Code. Design direction, decisions and the review of every change are by Yassin Farkhani Erroussi.
 
 ## License
 
