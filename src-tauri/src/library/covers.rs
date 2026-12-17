@@ -51,16 +51,29 @@ pub fn find_folder_cover(dir: &Path) -> Option<PathBuf> {
     FOLDER_NAMES.iter().find_map(|name| {
         entries
             .iter()
-            .find(|p| {
-                let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("");
-                stem.eq_ignore_ascii_case(name)
-                    && FOLDER_EXTENSIONS
-                        .iter()
-                        .any(|x| ext.eq_ignore_ascii_case(x))
-            })
+            .find(|p| cover_file_name(p) == Some(name))
             .cloned()
     })
+}
+
+/// Whether `path` is named like a folder cover (`cover.jpg`, `Folder.PNG`…).
+pub fn is_cover_file(path: &Path) -> bool {
+    cover_file_name(path).is_some()
+}
+
+fn cover_file_name(path: &Path) -> Option<&'static str> {
+    let stem = path.file_stem()?.to_str()?;
+    let ext = path.extension()?.to_str()?;
+    if !FOLDER_EXTENSIONS
+        .iter()
+        .any(|x| ext.eq_ignore_ascii_case(x))
+    {
+        return None;
+    }
+    FOLDER_NAMES
+        .iter()
+        .copied()
+        .find(|name| stem.eq_ignore_ascii_case(name))
 }
 
 /// Decodes `bytes` and writes the thumbnails, unless they are already cached.

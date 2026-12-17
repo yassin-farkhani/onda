@@ -1,7 +1,7 @@
 //! Folders, artists, albums, covers and tracks.
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::now;
 use crate::error::{Error, Result};
@@ -109,6 +109,8 @@ pub struct Track {
     pub bitrate: Option<u32>,
     pub size: u64,
     pub added_at: i64,
+    /// Cover of the track's album, named by its content hash.
+    pub cover_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -117,6 +119,7 @@ pub struct AlbumSummary {
     pub id: i64,
     pub title: String,
     pub artist: String,
+    pub artist_id: i64,
     pub year: Option<i32>,
     /// FLAC if any track of the album is FLAC.
     pub format: Format,
@@ -126,7 +129,8 @@ pub struct AlbumSummary {
     pub added_at: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum AlbumSort {
     #[default]
     RecentlyAdded,
@@ -444,12 +448,13 @@ pub fn prune_orphans(conn: &Connection) -> Result<Pruned> {
 }
 
 pub(crate) const TRACK_COLUMNS: &str = "t.id, t.path, t.title, ar.name, t.album_id, al.title, aa.name, t.track_number,
-     t.disc_number, t.year, t.duration_ms, t.format, t.sample_rate, t.bit_depth, t.bitrate, t.size, t.added_at";
+     t.disc_number, t.year, t.duration_ms, t.format, t.sample_rate, t.bit_depth, t.bitrate, t.size, t.added_at, tc.hash";
 
 /// Joins for TRACK_COLUMNS; expects `tracks` aliased as `t`.
 pub(crate) const TRACK_JOINS: &str = "JOIN artists ar ON ar.id = t.artist_id
      JOIN albums al ON al.id = t.album_id
-     JOIN artists aa ON aa.id = al.artist_id";
+     JOIN artists aa ON aa.id = al.artist_id
+     LEFT JOIN covers tc ON tc.id = al.cover_id";
 
 pub(crate) fn track_from_row(row: &Row, offset: usize) -> rusqlite::Result<Track> {
     Ok(Track {
@@ -470,6 +475,7 @@ pub(crate) fn track_from_row(row: &Row, offset: usize) -> rusqlite::Result<Track
         bitrate: row.get(offset + 14)?,
         size: row.get::<_, i64>(offset + 15)? as u64,
         added_at: row.get(offset + 16)?,
+        cover_hash: row.get(offset + 17)?,
     })
 }
 
@@ -499,8 +505,8 @@ pub fn album_tracks(conn: &Connection, album_id: i64) -> Result<Vec<Track>> {
 
 // --- Albums ----------------------------------------------------------------
 
-pub fn list_albums(conn: &Connection, sort: AlbumSort) -> Result<Vec<AlbumSummary>> {
-    let order = match sort {
+fn album_order(sort: AlbumSort) -> &'static str {
+    match sort {
         AlbumSort::RecentlyAdded => "al.added_at DESC, al.id DESC",
         AlbumSort::Title => "al.title COLLATE NOCASE, ar.name COLLATE NOCASE",
         AlbumSort::Artist => {
@@ -509,19 +515,30 @@ pub fn list_albums(conn: &Connection, sort: AlbumSort) -> Result<Vec<AlbumSummar
         AlbumSort::Year => {
             "al.year IS NULL, al.year DESC, ar.name COLLATE NOCASE, al.title COLLATE NOCASE"
         }
-    };
+    }
+}
+
+/// Albums matching `filter` (an SQL condition on `al`/`ar`, `?1` bound to `param`).
+fn query_albums(
+    conn: &Connection,
+    filter: &str,
+    param: Option<i64>,
+    sort: AlbumSort,
+) -> Result<Vec<AlbumSummary>> {
     let sql = format!(
         "SELECT al.id, al.title, ar.name, al.year,
-                max(t.format = 'flac'), count(t.id), sum(t.duration_ms), c.hash, al.added_at
+                max(t.format = 'flac'), count(t.id), sum(t.duration_ms), c.hash, al.added_at, al.artist_id
          FROM albums al
          JOIN artists ar ON ar.id = al.artist_id
          JOIN tracks t ON t.album_id = al.id AND t.superseded = 0
          LEFT JOIN covers c ON c.id = al.cover_id
+         WHERE {filter}
          GROUP BY al.id
-         ORDER BY {order}"
+         ORDER BY {}",
+        album_order(sort)
     );
-    let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map([], |r| {
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let map = |r: &Row| {
         Ok(AlbumSummary {
             id: r.get(0)?,
             title: r.get(1)?,
@@ -536,7 +553,110 @@ pub fn list_albums(conn: &Connection, sort: AlbumSort) -> Result<Vec<AlbumSummar
             duration_ms: r.get::<_, i64>(6)? as u64,
             cover_hash: r.get(7)?,
             added_at: r.get(8)?,
+            artist_id: r.get(9)?,
         })
+    };
+    let rows = match param {
+        Some(p) => stmt.query_map([p], map)?,
+        None => stmt.query_map([], map)?,
+    };
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn list_albums(conn: &Connection, sort: AlbumSort) -> Result<Vec<AlbumSummary>> {
+    query_albums(conn, "1", None, sort)
+}
+
+/// Albums whose album artist is `artist_id`.
+pub fn artist_albums(
+    conn: &Connection,
+    artist_id: i64,
+    sort: AlbumSort,
+) -> Result<Vec<AlbumSummary>> {
+    query_albums(conn, "al.artist_id = ?1", Some(artist_id), sort)
+}
+
+pub fn get_album(conn: &Connection, id: i64) -> Result<AlbumSummary> {
+    query_albums(conn, "al.id = ?1", Some(id), AlbumSort::Title)?
+        .pop()
+        .ok_or(Error::NotFound("album"))
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistSummary {
+    pub id: i64,
+    pub name: String,
+    pub album_count: u32,
+    pub track_count: u32,
+    /// Cover of the artist's newest album that has one.
+    pub cover_hash: Option<String>,
+}
+
+/// Album artists, by name.
+pub fn list_artists(conn: &Connection) -> Result<Vec<ArtistSummary>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT ar.id, ar.name, count(DISTINCT al.id), count(t.id),
+                (SELECT c.hash FROM albums a2 JOIN covers c ON c.id = a2.cover_id
+                 WHERE a2.artist_id = ar.id
+                 ORDER BY a2.year IS NULL, a2.year DESC, a2.id DESC LIMIT 1)
+         FROM artists ar
+         JOIN albums al ON al.artist_id = ar.id
+         JOIN tracks t ON t.album_id = al.id AND t.superseded = 0
+         GROUP BY ar.id
+         ORDER BY ar.name COLLATE NOCASE",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(ArtistSummary {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            album_count: r.get(2)?,
+            track_count: r.get(3)?,
+            cover_hash: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Every visible track, ordered like the albums for the same sort.
+pub fn list_tracks(conn: &Connection, sort: AlbumSort) -> Result<Vec<Track>> {
+    let in_album = "coalesce(t.disc_number, 1), t.track_number IS NULL, t.track_number";
+    let order = match sort {
+        AlbumSort::RecentlyAdded => format!("t.added_at DESC, al.id DESC, {in_album}"),
+        AlbumSort::Title => "t.title COLLATE NOCASE, ar.name COLLATE NOCASE".to_string(),
+        AlbumSort::Artist => format!(
+            "aa.name COLLATE NOCASE, al.year IS NULL, al.year, al.title COLLATE NOCASE, {in_album}"
+        ),
+        AlbumSort::Year => format!(
+            "t.year IS NULL, t.year DESC, aa.name COLLATE NOCASE, al.title COLLATE NOCASE, {in_album}"
+        ),
+    };
+    let sql = format!("{} WHERE t.superseded = 0 ORDER BY {order}", track_select());
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], |r| track_from_row(r, 0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Albums in a folder that have no cover yet, each with the path of one of its
+/// tracks, optionally only those with tracks at or below `under`.
+pub fn albums_missing_cover(
+    conn: &Connection,
+    folder_id: i64,
+    under: Option<&str>,
+) -> Result<Vec<(i64, String)>> {
+    let base = under.map(|p| p.trim_end_matches(['\\', '/']).to_string());
+    let prefix = base
+        .as_ref()
+        .map(|b| format!("{b}{}", std::path::MAIN_SEPARATOR));
+    let mut stmt = conn.prepare_cached(
+        "SELECT al.id, min(t.path) FROM albums al
+         JOIN tracks t ON t.album_id = al.id
+         WHERE al.cover_id IS NULL AND t.folder_id = ?1
+           AND (?2 IS NULL OR t.path = ?2 OR substr(t.path, 1, length(?3)) = ?3)
+         GROUP BY al.id",
+    )?;
+    let rows = stmt.query_map(params![folder_id, base, prefix], |r| {
+        Ok((r.get(0)?, r.get(1)?))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -730,6 +850,73 @@ pub(crate) mod tests {
             .map(|t| t.title)
             .collect();
         assert_eq!(titles, ["A", "B", "C", "D"]);
+    }
+
+    #[test]
+    fn artists_tracks_and_single_albums() {
+        let conn = open_in_memory().unwrap();
+        let folder = add_folder(&conn, r"D:\Music").unwrap();
+        let mut a1 = sample(folder.id, r"D:\Music\A\1.flac", "Second", "Apple", "Ava");
+        a1.track_number = Some(2);
+        let mut a2 = sample(folder.id, r"D:\Music\A\2.flac", "First", "Apple", "Ava");
+        a2.track_number = Some(1);
+        let mut b = sample(folder.id, r"D:\Music\B\1.flac", "Only", "Berry", "Ava");
+        b.year = Some(2025);
+        let c = sample(folder.id, r"D:\Music\C\1.flac", "Solo", "Cherry", "Cardo");
+        for t in [&a1, &a2, &b, &c] {
+            upsert_track(&conn, t).unwrap();
+        }
+        let cover = upsert_cover(&conn, "h1", CoverSource::File, None, None).unwrap();
+        let berry = list_albums(&conn, AlbumSort::Title).unwrap()[1].id;
+        set_album_cover(&conn, berry, Some(cover)).unwrap();
+
+        let artists = list_artists(&conn).unwrap();
+        assert_eq!(artists.len(), 2);
+        assert_eq!(
+            (
+                artists[0].name.as_str(),
+                artists[0].album_count,
+                artists[0].track_count
+            ),
+            ("Ava", 2, 3)
+        );
+        assert_eq!(artists[0].cover_hash.as_deref(), Some("h1"));
+        assert_eq!(artists[1].cover_hash, None);
+
+        let ava = artist_albums(&conn, artists[0].id, AlbumSort::Title).unwrap();
+        assert_eq!(
+            ava.iter().map(|a| a.title.as_str()).collect::<Vec<_>>(),
+            ["Apple", "Berry"]
+        );
+        assert_eq!(
+            get_album(&conn, berry).unwrap().cover_hash.as_deref(),
+            Some("h1")
+        );
+        assert!(matches!(get_album(&conn, 9999), Err(Error::NotFound(_))));
+
+        // By artist: albums by year, tracks in album order.
+        let tracks = list_tracks(&conn, AlbumSort::Artist).unwrap();
+        let titles: Vec<_> = tracks.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(titles, ["First", "Second", "Only", "Solo"]);
+        assert_eq!(tracks[2].cover_hash.as_deref(), Some("h1"));
+        let by_title: Vec<_> = list_tracks(&conn, AlbumSort::Title)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.title)
+            .collect();
+        assert_eq!(by_title, ["First", "Only", "Second", "Solo"]);
+
+        // Coverless albums, optionally under a path.
+        let missing = albums_missing_cover(&conn, folder.id, None).unwrap();
+        assert_eq!(missing.len(), 2);
+        let under_c = albums_missing_cover(&conn, folder.id, Some(r"D:\Music\C")).unwrap();
+        assert_eq!(under_c.len(), 1);
+        assert_eq!(under_c[0].1, r"D:\Music\C\1.flac");
+        assert!(
+            albums_missing_cover(&conn, folder.id, Some(r"D:\Music\B"))
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

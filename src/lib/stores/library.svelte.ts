@@ -10,6 +10,10 @@ class LibraryStore {
   scan = $state<api.ScanStatus>({ current: null, queued: [], skipped: [] });
   watch = $state<api.WatchStatus>({ enabled: false, folders: [] });
   error = $state<string | null>(null);
+  /** Folder of the cached cover thumbnails; null until loaded. */
+  coverDir = $state<string | null>(null);
+  /** Goes up whenever the library changes, so views know to reload their data. */
+  version = $state(0);
 
   /** True while a folder is being scanned or waits in the queue. */
   scanning = $derived(
@@ -26,9 +30,22 @@ class LibraryStore {
       // The worker takes a folder off the queue before scanning it.
       this.scan = { ...this.scan, current: p, queued: this.scan.queued.filter((id) => id !== p.folderId) };
     });
-    await api.onLibraryChanged(() => void this.refresh());
+    await api.onLibraryChanged(() => {
+      this.version += 1;
+      void this.refresh();
+    });
+    try {
+      this.coverDir = await api.coverDir();
+    } catch (e) {
+      this.error = String(e);
+    }
     await this.refresh();
     this.loaded = true;
+  }
+
+  /** Cover thumbnail URL, or null when there is no cover (or the cache dir is not known yet). */
+  coverSrc(hash: string | null, size: 300 | 600 = 300): string | null {
+    return hash && this.coverDir ? api.coverUrl(this.coverDir, hash, size) : null;
   }
 
   async refresh(): Promise<void> {

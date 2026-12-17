@@ -6,6 +6,7 @@
 
   import { onMount, type Snippet } from "svelte";
   import { page } from "$app/state";
+  import { afterNavigate, beforeNavigate } from "$app/navigation";
   import Sidebar from "#lib/components/Sidebar.svelte";
   import PlayerBar from "#lib/components/PlayerBar.svelte";
   import SearchField from "#lib/components/SearchField.svelte";
@@ -17,6 +18,20 @@
 
   onMount(() => {
     void library.start();
+  });
+
+  // Pages scroll inside .content, not the window, so SvelteKit does not manage
+  // their scroll position: start each page at the top, and restore the old
+  // position on back/forward.
+  let content: HTMLElement | undefined = $state();
+  const scrollPositions = new Map<string, number>();
+  beforeNavigate(({ from }) => {
+    if (from && content) scrollPositions.set(from.url.href, content.scrollTop);
+  });
+  afterNavigate(({ to, type }) => {
+    const saved = type === "popstate" && to ? scrollPositions.get(to.url.href) : undefined;
+    // After a frame, so the page (and its virtual lists) has its full height.
+    requestAnimationFrame(() => content?.scrollTo({ top: saved ?? 0 }));
   });
 
   // The first-run screen has no search box and no player bar (first-run.png).
@@ -38,7 +53,7 @@
       {/if}
       <WindowControls />
     </div>
-    <div class="content">
+    <div class="content" bind:this={content}>
       {@render children()}
     </div>
   </main>

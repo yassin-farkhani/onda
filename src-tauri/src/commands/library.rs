@@ -2,6 +2,7 @@
 
 use std::path::{Component, Path};
 
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -108,6 +109,56 @@ pub fn scan_status(scanner: State<'_, Scanner>) -> ScanStatus {
 #[tauri::command]
 pub fn library_stats(db: State<'_, Db>) -> Result<library::LibraryStats> {
     library::library_stats(&db.lock())
+}
+
+/// Albums in the given order, optionally only those of one album artist.
+#[tauri::command]
+pub fn list_albums(
+    db: State<'_, Db>,
+    sort: library::AlbumSort,
+    artist_id: Option<i64>,
+) -> Result<Vec<library::AlbumSummary>> {
+    let conn = db.lock();
+    match artist_id {
+        Some(id) => library::artist_albums(&conn, id, sort),
+        None => library::list_albums(&conn, sort),
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumDetail {
+    pub album: library::AlbumSummary,
+    pub tracks: Vec<library::Track>,
+}
+
+#[tauri::command]
+pub fn album(db: State<'_, Db>, id: i64) -> Result<AlbumDetail> {
+    let conn = db.lock();
+    Ok(AlbumDetail {
+        album: library::get_album(&conn, id)?,
+        tracks: library::album_tracks(&conn, id)?,
+    })
+}
+
+#[tauri::command]
+pub fn list_artists(db: State<'_, Db>) -> Result<Vec<library::ArtistSummary>> {
+    library::list_artists(&db.lock())
+}
+
+#[tauri::command]
+pub fn list_tracks(db: State<'_, Db>, sort: library::AlbumSort) -> Result<Vec<library::Track>> {
+    library::list_tracks(&db.lock(), sort)
+}
+
+/// Folder of the cached cover thumbnails, served through the asset protocol.
+#[tauri::command]
+pub fn cover_dir(paths: State<'_, AppPaths>) -> Result<String> {
+    paths
+        .covers
+        .to_str()
+        .map(str::to_string)
+        .ok_or_else(|| Error::Invalid("the cache folder path is not valid Unicode".into()))
 }
 
 #[tauri::command]

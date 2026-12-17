@@ -361,7 +361,37 @@ pub fn scan_folder(
         progress(&state);
     }
 
+    // Albums still without a cover look for a cover file again: one may have
+    // been added to the album folder after its tracks were read.
+    let under: Vec<Option<String>> = match scope {
+        None => vec![None],
+        Some(paths) => outermost(paths)
+            .into_iter()
+            .filter_map(|p| {
+                let p = if covers::is_cover_file(p) {
+                    p.parent()?
+                } else {
+                    p
+                };
+                p.to_str().map(|s| Some(s.to_string()))
+            })
+            .collect(),
+    };
     let tx = conn.transaction()?;
+    for prefix in &under {
+        for (album_id, track_path) in
+            library::albums_missing_cover(&tx, folder.id, prefix.as_deref())?
+        {
+            attach_cover(
+                &tx,
+                album_id,
+                None,
+                Path::new(&track_path).parent(),
+                cover_dir,
+                &mut folder_cover_checked,
+            )?;
+        }
+    }
     report.removed = library::delete_tracks(&tx, &diff.removed)?;
     library::prune_orphans(&tx)?;
     let prefer_flac = settings::get_or(&tx, SETTING_PREFER_FLAC, true)?;
@@ -933,5 +963,30 @@ mod tests {
         q.record_skipped(1, Some(&scope), vec![skip(r"D:\M\A\2.flac")]);
         let paths: Vec<_> = q.skipped[&1].iter().map(|s| s.path.as_str()).collect();
         assert_eq!(paths, [r"D:\M\B\1.flac", r"D:\M\A\2.flac"]);
+    }
+
+    #[test]
+    fn cover_added_later_is_picked_up() {
+        let root = temp_dir("late-cover");
+        let cache = root.join("cache");
+        let album = root.join("music").join("Album");
+        fs::create_dir_all(&album).unwrap();
+        write(&album.join("01.flac"), &Meta::default());
+        let mut conn = db::open_in_memory().unwrap();
+        let folder = library::add_folder(&conn, root.join("music").to_str().unwrap()).unwrap();
+        scan_folder(&mut conn, &folder, None, &cache, &mut |_| {}).unwrap();
+        let cover = |conn: &Connection| {
+            library::list_albums(conn, library::AlbumSort::Title).unwrap()[0]
+                .cover_hash
+                .clone()
+        };
+        assert_eq!(cover(&conn), None);
+
+        // The watcher reports only the new cover file.
+        fs::write(album.join("cover.jpg"), png_bytes(400, 400)).unwrap();
+        let scope = [album.join("cover.jpg")];
+        scan_folder(&mut conn, &folder, Some(&scope), &cache, &mut |_| {}).unwrap();
+        assert!(cover(&conn).is_some());
+        let _ = fs::remove_dir_all(root);
     }
 }

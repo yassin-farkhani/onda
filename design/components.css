@@ -22,6 +22,8 @@
 .onda-btn--icon:hover { background: var(--surface-2); }
 .onda-btn--icon[aria-pressed="true"] { color: var(--accent); }
 .onda-btn svg { flex: none; }
+.onda-btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+.onda-btn--primary:disabled:active { transform: skewX(var(--slant)); }
 
 .onda-play {
   width: 54px; height: 54px; display: grid; place-items: center; padding: 0;

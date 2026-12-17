@@ -4,50 +4,96 @@
   import Cover from "#lib/components/Cover.svelte";
   import PageTitle from "#lib/components/PageTitle.svelte";
   import Panel from "#lib/components/Panel.svelte";
-  import TrackTable from "#lib/components/TrackTable.svelte";
-  import { albums, albumTracks, albumDetails, nowPlaying } from "#lib/placeholder.ts";
+  import TrackTable, { type TrackRowData } from "#lib/components/TrackTable.svelte";
+  import { album as loadAlbum, type AlbumDetail } from "#lib/api/library.ts";
+  import { library } from "#lib/stores/library.svelte.ts";
+  import { libraryView } from "#lib/stores/libraryView.svelte.ts";
+  import { commonFolder, formatBytes, formatDate, formatQuality, plural } from "#lib/format.ts";
 
-  const album = $derived(albums.find((a) => a.id === page.params.id) ?? albums[3]);
-  const totalMinutes = Math.round(albumTracks.reduce((sum, t) => sum + t.seconds, 0) / 60);
+  const id = $derived(Number(page.params.id));
+  let detail = $state<AlbumDetail | null>(null);
+  let error = $state<string | null>(null);
+
+  $effect(() => {
+    const albumId = id;
+    void library.version;
+    loadAlbum(albumId)
+      .then((d) => {
+        // Ignore an answer for an album we already navigated away from.
+        if (albumId !== id) return;
+        detail = d;
+        error = null;
+      })
+      .catch((e) => {
+        if (albumId !== id) return;
+        detail = null;
+        error = String(e);
+      });
+  });
+
+  const album = $derived(detail?.album ?? null);
+  const tracks = $derived(detail?.tracks ?? []);
+  const multiDisc = $derived(new Set(tracks.map((t) => t.discNumber ?? 1)).size > 1);
+  const rows = $derived<TrackRowData[]>(
+    tracks.map((t, i) => {
+      const n = t.trackNumber ?? i + 1;
+      return {
+        id: t.id,
+        n: multiDisc ? `${t.discNumber ?? 1}-${n}` : n,
+        title: t.title,
+        artist: t.artist,
+        album: t.album,
+        format: "",
+        seconds: t.durationMs / 1000,
+      };
+    }),
+  );
+  // Shows the track artist only when it differs from the album artist (compilations, features).
+  const showArtist = $derived(tracks.some((t) => t.artist !== t.albumArtist));
+  const minutes = $derived(Math.round((album?.durationMs ?? 0) / 60000));
+  const qualities = $derived([...new Set(tracks.map(formatQuality))].join(", "));
+  const bytes = $derived(tracks.reduce((sum, t) => sum + t.size, 0));
+  const folder = $derived(commonFolder(tracks.map((t) => t.path)));
 </script>
 
-<header class="hero">
-  <div class="cover"><Cover art={album.art} /></div>
-  <div class="info">
-    <p class="section-label">Album</p>
-    <PageTitle size="lg">{album.title}</PageTitle>
-    <a class="artist" href="/search">{album.artist}</a>
-    <p class="meta">{album.year} · {albumTracks.length} tracks · {totalMinutes} min</p>
-    <div class="buttons">
-      <button type="button" class="onda-btn onda-btn--primary"><span><Icon name="play" size={20} />Play</span></button>
-      <button type="button" class="onda-btn"><Icon name="shuffle" size={20} />Shuffle</button>
-      <button type="button" class="onda-btn"><Icon name="plus" size={20} />Add to playlist</button>
+{#if album}
+  <header class="hero">
+    <div class="cover"><Cover art={album.id} src={library.coverSrc(album.coverHash, 600)} /></div>
+    <div class="info">
+      <p class="section-label">Album</p>
+      <PageTitle size="lg">{album.title}</PageTitle>
+      <a class="artist" href="/" onclick={() => album && libraryView.showArtist(album.artistId, album.artist)}>{album.artist}</a>
+      <p class="meta">
+        {album.year ? `${album.year} · ` : ""}{plural(album.trackCount, "track")} · {minutes} min
+      </p>
+      <!-- Playback arrives in step 7, playlists in step 9. -->
+      <div class="buttons">
+        <button type="button" class="onda-btn onda-btn--primary" disabled><span><Icon name="play" size={20} />Play</span></button>
+        <button type="button" class="onda-btn" disabled><Icon name="shuffle" size={20} />Shuffle</button>
+        <button type="button" class="onda-btn" disabled><Icon name="plus" size={20} />Add to playlist</button>
+      </div>
     </div>
+  </header>
+
+  <div class="body">
+    <TrackTable tracks={rows} {showArtist} showAlbum={false} showFormat={false} label="Tracks on {album.title}" />
+
+    <aside class="details">
+      <Panel title="Details">
+        <dl>
+          <div><dt>Format</dt><dd>{qualities}</dd></div>
+          <div><dt>Size</dt><dd>{formatBytes(bytes)}</dd></div>
+          <div><dt>Added</dt><dd>{formatDate(album.addedAt)}</dd></div>
+          {#if folder}<div><dt>Folder</dt><dd>{folder}</dd></div>{/if}
+        </dl>
+      </Panel>
+    </aside>
   </div>
-</header>
-
-<div class="body">
-  <TrackTable
-    tracks={albumTracks}
-    playingId={nowPlaying.trackId}
-    showArtist={false}
-    showAlbum={false}
-    showFormat={false}
-    label="Tracks on {album.title}"
-  />
-
-  <aside class="details">
-    <Panel title="Details">
-      <dl>
-        <div><dt>Format</dt><dd>{albumDetails.format}</dd></div>
-        <div><dt>Source</dt><dd>{albumDetails.source}</dd></div>
-        <div><dt>Size</dt><dd>{albumDetails.size}</dd></div>
-        <div><dt>Added</dt><dd>{albumDetails.added}</dd></div>
-        <div><dt>Folder</dt><dd>{albumDetails.folder}</dd></div>
-      </dl>
-    </Panel>
-  </aside>
-</div>
+{:else if error}
+  <p class="section-label">Album</p>
+  <PageTitle size="lg">Not found</PageTitle>
+  <p class="meta missing">This album is no longer in the library. <a href="/">Back to the library</a></p>
+{/if}
 
 <style>
   .hero {
@@ -85,6 +131,9 @@
     flex-wrap: wrap;
     gap: var(--space-3);
     margin-top: var(--space-3);
+  }
+  .missing {
+    margin-top: var(--space-4);
   }
 
   .body {

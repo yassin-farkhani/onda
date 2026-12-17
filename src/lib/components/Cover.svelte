@@ -1,12 +1,20 @@
 <!--
-  Placeholder cover art drawn from the art-1…art-6 tokens, standing in for
-  real cel-filtered covers until the scanner provides them.
+  An album cover: the cached thumbnail when there is one, otherwise flat
+  placeholder art drawn from the art-1…art-6 tokens (`art` picks the design).
 -->
 <script lang="ts">
-  let { art = 0 }: { art?: number } = $props();
+  let { art = 0, src = null }: { art?: number; src?: string | null } = $props();
   const design = $derived(((art % 12) + 12) % 12);
+  let failed = $state(false);
+  $effect(() => {
+    void src;
+    failed = false;
+  });
 </script>
 
+{#if src && !failed}
+  <img class="cover" {src} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (failed = true)} />
+{:else}
 <svg class="cover" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
   {#if design === 0}
     <rect class="a1" width="100" height="100" />
@@ -58,9 +66,11 @@
     {/each}
   {/if}
 </svg>
+{/if}
 
 <style>
   .cover {
+    object-fit: cover;
     width: 100%;
     height: 100%;
     display: block;

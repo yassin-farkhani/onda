@@ -7,3 +7,4 @@ Buttons trigger actions; the lime play button is the single loudest control on a
 - **Icon (`.onda-btn--icon`)**: 44×44, transparent. Always give `aria-label`. Toggles use `aria-pressed`; pressed turns `accent`.
 - **Danger (`.onda-btn--danger`)**: secondary with `danger` text; confirm before destroying.
 - Press: the box moves into its shadow (translate by the offset, shadow drops a step). No colour flashes.
+- Disabled (`:disabled`): faded to 45%, no shadow, no press. Only for actions that are not available yet or not now; say why nearby when it is not obvious.

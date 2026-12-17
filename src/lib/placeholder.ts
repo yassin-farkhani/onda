@@ -55,37 +55,6 @@ export const nowPlaying = {
   volume: 0.7,
 };
 
-const overpassTitles: [string, number][] = [
-  ["Underpass Choir", 231],
-  ["Overpass Hymn", 248],
-  ["Signal Fires", 312],
-  ["Bus Shelter Psalm", 204],
-  ["Concrete Weather", 280],
-  ["Night Shift Hymn", 255],
-  ["Sodium Glow", 238],
-  ["Ramps and Railings", 273],
-  ["Last Train Home", 362],
-];
-
-export const albumTracks: SampleTrack[] = overpassTitles.map(([title, seconds], i) => ({
-  id: `oh-${i + 1}`,
-  n: i + 1,
-  title,
-  artist: "The Drain Choir",
-  album: "Overpass Hymn",
-  format: "FLAC",
-  seconds,
-  art: 3,
-}));
-
-export const albumDetails = {
-  format: "FLAC · 16-bit / 44.1 kHz",
-  source: "Bandcamp purchase",
-  size: "262 MB",
-  added: "3 Dec 2026",
-  folder: "D:\\Music\\Bandcamp\\The Drain Choir - Overpass Hymn",
-};
-
 export const playlists: SamplePlaylist[] = [
   { id: "late-night-drive", name: "Late night drive", count: 38 },
   { id: "focus-no-lyrics", name: "Focus, no lyrics", count: 112 },

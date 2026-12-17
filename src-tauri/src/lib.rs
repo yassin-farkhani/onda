@@ -77,6 +77,11 @@ pub fn run() {
             commands::library::scan_status,
             commands::library::library_stats,
             commands::library::watch_status,
+            commands::library::list_albums,
+            commands::library::album,
+            commands::library::list_artists,
+            commands::library::list_tracks,
+            commands::library::cover_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

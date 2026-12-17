@@ -15,7 +15,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 use super::scanner::Scanner;
-use super::tags;
+use super::{covers, tags};
 use crate::db::library::Folder;
 
 pub const SETTING_WATCH: &str = "watchFolders";
@@ -145,11 +145,13 @@ fn handle(app: &AppHandle, roots: &Roots, result: DebounceEventResult) {
     }
 }
 
-/// Audio files, folders, and paths that are gone (they may have been folders
-/// holding tracks). Covers, playlists, text files and the like are ignored.
+/// Audio files, cover files, folders, and paths that are gone (they may have
+/// been folders holding tracks). Playlists, text files and the like are ignored.
 fn worth_scanning(path: &Path) -> bool {
     match std::fs::metadata(path) {
-        Ok(meta) => meta.is_dir() || tags::format_from_path(path).is_some(),
+        Ok(meta) => {
+            meta.is_dir() || tags::format_from_path(path).is_some() || covers::is_cover_file(path)
+        }
         Err(_) => true,
     }
 }
@@ -215,11 +217,15 @@ mod tests {
     }
 
     #[test]
-    fn ignores_files_that_are_not_audio() {
+    fn ignores_files_that_are_not_audio_or_covers() {
         let dir = crate::library::tags::fixtures::temp_dir("worth");
-        std::fs::write(dir.join("cover.jpg"), b"x").unwrap();
+        std::fs::write(dir.join("Folder.JPG"), b"x").unwrap();
+        std::fs::write(dir.join("booklet.jpg"), b"x").unwrap();
+        std::fs::write(dir.join("notes.txt"), b"x").unwrap();
         std::fs::write(dir.join("01.FLAC"), b"x").unwrap();
-        assert!(!worth_scanning(&dir.join("cover.jpg")));
+        assert!(worth_scanning(&dir.join("Folder.JPG")));
+        assert!(!worth_scanning(&dir.join("booklet.jpg")));
+        assert!(!worth_scanning(&dir.join("notes.txt")));
         assert!(worth_scanning(&dir.join("01.FLAC")));
         assert!(worth_scanning(&dir));
         assert!(worth_scanning(&dir.join("deleted folder")));

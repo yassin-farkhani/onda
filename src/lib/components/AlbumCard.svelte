@@ -8,15 +8,17 @@
     year,
     format,
     art,
+    src = null,
     isNew = false,
     isPlaying = false,
   }: {
     href: string;
     title: string;
     artist: string;
-    year: number;
+    year: number | null;
     format: string;
     art: number;
+    src?: string | null;
     isNew?: boolean;
     isPlaying?: boolean;
   } = $props();
@@ -24,14 +26,14 @@
 
 <a class="onda-album" {href}>
   <div class="onda-album__cover">
-    <Cover {art} />
+    <Cover {art} {src} />
     {#if isPlaying}<span class="onda-tag playing">Now playing</span>{/if}
   </div>
   {#if isNew}<span class="onda-sticker sticker">New</span>{/if}
   <div class="text">
     <p class="onda-album__title">{title}</p>
     <p class="onda-album__artist">{artist}</p>
-    <p class="onda-album__meta">{year} · {format}</p>
+    <p class="onda-album__meta">{year ? `${year} · ${format}` : format}</p>
   </div>
 </a>
 
