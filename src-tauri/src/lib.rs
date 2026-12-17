@@ -1,3 +1,9 @@
+// The queries are wired to commands from step 4 on; drop these allows then.
+#[allow(dead_code)]
+mod db;
+#[allow(dead_code)]
+mod error;
+
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -13,6 +19,13 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let conn = db::open(&dir.join(db::FILE_NAME))?;
+            app.manage(db::Db::new(conn));
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

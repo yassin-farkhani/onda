@@ -1,0 +1,707 @@
+//! Folders, artists, albums, covers and tracks.
+
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::Serialize;
+
+use super::now;
+use crate::error::{Error, Result};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Folder {
+    pub id: i64,
+    pub path: String,
+    pub added_at: i64,
+}
+
+/// Audio formats Onda plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    Flac,
+    Mp3,
+}
+
+impl Format {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Format::Flac => "flac",
+            Format::Mp3 => "mp3",
+        }
+    }
+
+    fn parse(value: &str) -> rusqlite::Result<Self> {
+        match value {
+            "flac" => Ok(Format::Flac),
+            "mp3" => Ok(Format::Mp3),
+            other => Err(rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                format!("unknown format {other}").into(),
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoverSource {
+    Embedded,
+    File,
+}
+
+impl CoverSource {
+    fn as_str(self) -> &'static str {
+        match self {
+            CoverSource::Embedded => "embedded",
+            CoverSource::File => "file",
+        }
+    }
+}
+
+/// Everything the scanner knows about one file, ready to store.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewTrack {
+    pub path: String,
+    pub folder_id: i64,
+    pub title: String,
+    pub artist: String,
+    /// Falls back to `artist` when the file has no album artist.
+    pub album_artist: Option<String>,
+    pub album: String,
+    pub track_number: Option<u32>,
+    pub disc_number: Option<u32>,
+    pub year: Option<i32>,
+    pub duration_ms: u64,
+    pub format: Format,
+    pub sample_rate: Option<u32>,
+    pub bit_depth: Option<u8>,
+    pub bitrate: Option<u32>,
+    pub size: u64,
+    pub mtime: i64,
+}
+
+/// Size and modification time stored for a path, used to detect changed files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackStamp {
+    pub id: i64,
+    pub path: String,
+    pub size: u64,
+    pub mtime: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Track {
+    pub id: i64,
+    pub path: String,
+    pub title: String,
+    pub artist: String,
+    pub album_id: i64,
+    pub album: String,
+    pub album_artist: String,
+    pub track_number: Option<u32>,
+    pub disc_number: Option<u32>,
+    pub year: Option<i32>,
+    pub duration_ms: u64,
+    pub format: Format,
+    pub sample_rate: Option<u32>,
+    pub bit_depth: Option<u8>,
+    pub bitrate: Option<u32>,
+    pub size: u64,
+    pub added_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumSummary {
+    pub id: i64,
+    pub title: String,
+    pub artist: String,
+    pub year: Option<i32>,
+    /// FLAC if any track of the album is FLAC.
+    pub format: Format,
+    pub track_count: u32,
+    pub duration_ms: u64,
+    pub cover_hash: Option<String>,
+    pub added_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AlbumSort {
+    #[default]
+    RecentlyAdded,
+    Title,
+    Artist,
+    Year,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryStats {
+    pub albums: u32,
+    pub tracks: u32,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Pruned {
+    pub albums: usize,
+    pub artists: usize,
+    pub covers: usize,
+}
+
+// --- Folders ---------------------------------------------------------------
+
+/// Adds a watched folder. Adding a path that is already there returns the existing folder.
+pub fn add_folder(conn: &Connection, path: &str) -> Result<Folder> {
+    if path.trim().is_empty() {
+        return Err(Error::Invalid("folder path is empty".into()));
+    }
+    conn.execute(
+        "INSERT INTO folders (path, added_at) VALUES (?1, ?2) ON CONFLICT (path) DO NOTHING",
+        params![path, now()],
+    )?;
+    Ok(conn.query_row(
+        "SELECT id, path, added_at FROM folders WHERE path = ?1",
+        [path],
+        folder_from_row,
+    )?)
+}
+
+pub fn list_folders(conn: &Connection) -> Result<Vec<Folder>> {
+    let mut stmt = conn.prepare("SELECT id, path, added_at FROM folders ORDER BY path")?;
+    let rows = stmt.query_map([], folder_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Removes a folder and its tracks, then drops albums, artists and covers left without tracks.
+pub fn remove_folder(conn: &mut Connection, folder_id: i64) -> Result<()> {
+    let tx = conn.transaction()?;
+    let removed = tx.execute("DELETE FROM folders WHERE id = ?1", [folder_id])?;
+    if removed == 0 {
+        return Err(Error::NotFound("folder"));
+    }
+    prune_orphans(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn folder_from_row(row: &Row) -> rusqlite::Result<Folder> {
+    Ok(Folder {
+        id: row.get(0)?,
+        path: row.get(1)?,
+        added_at: row.get(2)?,
+    })
+}
+
+// --- Artists, albums, covers --------------------------------------------------
+
+/// Returns the id of the artist with this name (case-insensitive), creating it if needed.
+pub fn upsert_artist(conn: &Connection, name: &str) -> Result<i64> {
+    Ok(conn.query_row(
+        "INSERT INTO artists (name) VALUES (?1)
+         ON CONFLICT (name) DO UPDATE SET name = artists.name
+         RETURNING id",
+        [name],
+        |r| r.get(0),
+    )?)
+}
+
+/// Returns the id of the album `title` by `artist_id`, creating it if needed.
+/// A year is filled in if the album had none.
+pub fn upsert_album(
+    conn: &Connection,
+    artist_id: i64,
+    title: &str,
+    year: Option<i32>,
+) -> Result<i64> {
+    Ok(conn.query_row(
+        "INSERT INTO albums (title, artist_id, year, added_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (artist_id, title) DO UPDATE SET year = coalesce(albums.year, excluded.year)
+         RETURNING id",
+        params![title, artist_id, year, now()],
+        |r| r.get(0),
+    )?)
+}
+
+pub fn upsert_cover(
+    conn: &Connection,
+    hash: &str,
+    source: CoverSource,
+    width: Option<u32>,
+    height: Option<u32>,
+) -> Result<i64> {
+    Ok(conn.query_row(
+        "INSERT INTO covers (hash, source, width, height) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (hash) DO UPDATE SET hash = covers.hash
+         RETURNING id",
+        params![hash, source.as_str(), width, height],
+        |r| r.get(0),
+    )?)
+}
+
+pub fn set_album_cover(conn: &Connection, album_id: i64, cover_id: Option<i64>) -> Result<()> {
+    let n = conn.execute(
+        "UPDATE albums SET cover_id = ?2 WHERE id = ?1",
+        params![album_id, cover_id],
+    )?;
+    if n == 0 {
+        return Err(Error::NotFound("album"));
+    }
+    Ok(())
+}
+
+// --- Tracks ----------------------------------------------------------------
+
+/// Inserts a track, or updates the one with the same path. Keeps the original `added_at`.
+pub fn upsert_track(conn: &Connection, track: &NewTrack) -> Result<i64> {
+    let artist_id = upsert_artist(conn, &track.artist)?;
+    let album_artist_id = match &track.album_artist {
+        Some(name) if !name.eq_ignore_ascii_case(&track.artist) => upsert_artist(conn, name)?,
+        _ => artist_id,
+    };
+    let album_id = upsert_album(conn, album_artist_id, &track.album, track.year)?;
+
+    Ok(conn.query_row(
+        "INSERT INTO tracks (path, folder_id, album_id, artist_id, title, track_number, disc_number,
+                             year, duration_ms, format, sample_rate, bit_depth, bitrate, size, mtime, added_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+         ON CONFLICT (path) DO UPDATE SET
+             folder_id = excluded.folder_id, album_id = excluded.album_id, artist_id = excluded.artist_id,
+             title = excluded.title, track_number = excluded.track_number, disc_number = excluded.disc_number,
+             year = excluded.year, duration_ms = excluded.duration_ms, format = excluded.format,
+             sample_rate = excluded.sample_rate, bit_depth = excluded.bit_depth, bitrate = excluded.bitrate,
+             size = excluded.size, mtime = excluded.mtime
+         RETURNING id",
+        params![
+            track.path,
+            track.folder_id,
+            album_id,
+            artist_id,
+            track.title,
+            track.track_number,
+            track.disc_number,
+            track.year,
+            track.duration_ms as i64,
+            track.format.as_str(),
+            track.sample_rate,
+            track.bit_depth,
+            track.bitrate,
+            track.size as i64,
+            track.mtime,
+            now(),
+        ],
+        |r| r.get(0),
+    )?)
+}
+
+/// Stored size and mtime of every track in a folder.
+pub fn track_stamps(conn: &Connection, folder_id: i64) -> Result<Vec<TrackStamp>> {
+    let mut stmt = conn
+        .prepare("SELECT id, path, size, mtime FROM tracks WHERE folder_id = ?1 ORDER BY path")?;
+    let rows = stmt.query_map([folder_id], |r| {
+        Ok(TrackStamp {
+            id: r.get(0)?,
+            path: r.get(1)?,
+            size: r.get::<_, i64>(2)? as u64,
+            mtime: r.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Deletes tracks by path. Returns how many were removed. Call [`prune_orphans`] afterwards.
+pub fn delete_tracks(conn: &Connection, paths: &[&str]) -> Result<usize> {
+    let mut stmt = conn.prepare_cached("DELETE FROM tracks WHERE path = ?1")?;
+    let mut removed = 0;
+    for path in paths {
+        removed += stmt.execute([path])?;
+    }
+    Ok(removed)
+}
+
+/// Removes albums, artists and covers no longer used by any track.
+pub fn prune_orphans(conn: &Connection) -> Result<Pruned> {
+    let albums = conn.execute(
+        "DELETE FROM albums WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE tracks.album_id = albums.id)",
+        [],
+    )?;
+    let artists = conn.execute(
+        "DELETE FROM artists
+         WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE tracks.artist_id = artists.id)
+           AND NOT EXISTS (SELECT 1 FROM albums WHERE albums.artist_id = artists.id)",
+        [],
+    )?;
+    let covers = conn.execute(
+        "DELETE FROM covers WHERE NOT EXISTS (SELECT 1 FROM albums WHERE albums.cover_id = covers.id)",
+        [],
+    )?;
+    Ok(Pruned {
+        albums,
+        artists,
+        covers,
+    })
+}
+
+pub(crate) const TRACK_COLUMNS: &str = "t.id, t.path, t.title, ar.name, t.album_id, al.title, aa.name, t.track_number,
+     t.disc_number, t.year, t.duration_ms, t.format, t.sample_rate, t.bit_depth, t.bitrate, t.size, t.added_at";
+
+/// Joins for TRACK_COLUMNS; expects `tracks` aliased as `t`.
+pub(crate) const TRACK_JOINS: &str = "JOIN artists ar ON ar.id = t.artist_id
+     JOIN albums al ON al.id = t.album_id
+     JOIN artists aa ON aa.id = al.artist_id";
+
+pub(crate) fn track_from_row(row: &Row, offset: usize) -> rusqlite::Result<Track> {
+    Ok(Track {
+        id: row.get(offset)?,
+        path: row.get(offset + 1)?,
+        title: row.get(offset + 2)?,
+        artist: row.get(offset + 3)?,
+        album_id: row.get(offset + 4)?,
+        album: row.get(offset + 5)?,
+        album_artist: row.get(offset + 6)?,
+        track_number: row.get(offset + 7)?,
+        disc_number: row.get(offset + 8)?,
+        year: row.get(offset + 9)?,
+        duration_ms: row.get::<_, i64>(offset + 10)? as u64,
+        format: Format::parse(&row.get::<_, String>(offset + 11)?)?,
+        sample_rate: row.get(offset + 12)?,
+        bit_depth: row.get(offset + 13)?,
+        bitrate: row.get(offset + 14)?,
+        size: row.get::<_, i64>(offset + 15)? as u64,
+        added_at: row.get(offset + 16)?,
+    })
+}
+
+pub(crate) fn track_select() -> String {
+    format!("SELECT {TRACK_COLUMNS} FROM tracks t {TRACK_JOINS}")
+}
+
+pub fn get_track(conn: &Connection, id: i64) -> Result<Track> {
+    conn.query_row(&format!("{} WHERE t.id = ?1", track_select()), [id], |r| {
+        track_from_row(r, 0)
+    })
+    .optional()?
+    .ok_or(Error::NotFound("track"))
+}
+
+/// Tracks of an album in disc and track order.
+pub fn album_tracks(conn: &Connection, album_id: i64) -> Result<Vec<Track>> {
+    let sql = format!(
+        "{} WHERE t.album_id = ?1
+         ORDER BY coalesce(t.disc_number, 1), t.track_number IS NULL, t.track_number, t.title COLLATE NOCASE",
+        track_select()
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([album_id], |r| track_from_row(r, 0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+// --- Albums ----------------------------------------------------------------
+
+pub fn list_albums(conn: &Connection, sort: AlbumSort) -> Result<Vec<AlbumSummary>> {
+    let order = match sort {
+        AlbumSort::RecentlyAdded => "al.added_at DESC, al.id DESC",
+        AlbumSort::Title => "al.title COLLATE NOCASE, ar.name COLLATE NOCASE",
+        AlbumSort::Artist => {
+            "ar.name COLLATE NOCASE, al.year IS NULL, al.year, al.title COLLATE NOCASE"
+        }
+        AlbumSort::Year => {
+            "al.year IS NULL, al.year DESC, ar.name COLLATE NOCASE, al.title COLLATE NOCASE"
+        }
+    };
+    let sql = format!(
+        "SELECT al.id, al.title, ar.name, al.year,
+                max(t.format = 'flac'), count(t.id), sum(t.duration_ms), c.hash, al.added_at
+         FROM albums al
+         JOIN artists ar ON ar.id = al.artist_id
+         JOIN tracks t ON t.album_id = al.id
+         LEFT JOIN covers c ON c.id = al.cover_id
+         GROUP BY al.id
+         ORDER BY {order}"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], |r| {
+        Ok(AlbumSummary {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            artist: r.get(2)?,
+            year: r.get(3)?,
+            format: if r.get::<_, bool>(4)? {
+                Format::Flac
+            } else {
+                Format::Mp3
+            },
+            track_count: r.get(5)?,
+            duration_ms: r.get::<_, i64>(6)? as u64,
+            cover_hash: r.get(7)?,
+            added_at: r.get(8)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn library_stats(conn: &Connection) -> Result<LibraryStats> {
+    Ok(conn.query_row(
+        "SELECT (SELECT count(*) FROM albums), count(*), coalesce(sum(size), 0) FROM tracks",
+        [],
+        |r| {
+            Ok(LibraryStats {
+                albums: r.get(0)?,
+                tracks: r.get(1)?,
+                bytes: r.get::<_, i64>(2)? as u64,
+            })
+        },
+    )?)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::db::open_in_memory;
+
+    pub fn sample(folder_id: i64, path: &str, title: &str, album: &str, artist: &str) -> NewTrack {
+        NewTrack {
+            path: path.into(),
+            folder_id,
+            title: title.into(),
+            artist: artist.into(),
+            album_artist: None,
+            album: album.into(),
+            track_number: Some(1),
+            disc_number: Some(1),
+            year: Some(2022),
+            duration_ms: 200_000,
+            format: Format::Flac,
+            sample_rate: Some(44_100),
+            bit_depth: Some(16),
+            bitrate: Some(900),
+            size: 25_000_000,
+            mtime: 1_700_000_000,
+        }
+    }
+
+    #[test]
+    fn add_folder_is_idempotent_and_rejects_empty() {
+        let conn = open_in_memory().unwrap();
+        let a = add_folder(&conn, r"D:\Music\Bandcamp").unwrap();
+        let b = add_folder(&conn, r"D:\Music\Bandcamp").unwrap();
+        assert_eq!(a, b);
+        add_folder(&conn, r"D:\Music\CD rips").unwrap();
+        assert_eq!(list_folders(&conn).unwrap().len(), 2);
+        assert!(add_folder(&conn, "  ").is_err());
+    }
+
+    #[test]
+    fn artists_and_albums_are_shared_case_insensitively() {
+        let conn = open_in_memory().unwrap();
+        let a = upsert_artist(&conn, "The Drain Choir").unwrap();
+        let b = upsert_artist(&conn, "the drain choir").unwrap();
+        assert_eq!(a, b);
+        let x = upsert_album(&conn, a, "Overpass Hymn", None).unwrap();
+        let y = upsert_album(&conn, a, "OVERPASS HYMN", Some(2022)).unwrap();
+        assert_eq!(x, y);
+        let year: Option<i32> = conn
+            .query_row("SELECT year FROM albums WHERE id = ?1", [x], |r| r.get(0))
+            .unwrap();
+        assert_eq!(year, Some(2022));
+    }
+
+    #[test]
+    fn upsert_track_updates_by_path_and_keeps_added_at() {
+        let conn = open_in_memory().unwrap();
+        let folder = add_folder(&conn, r"D:\Music").unwrap();
+        let mut t = sample(
+            folder.id,
+            r"D:\Music\a.flac",
+            "Signal Fires",
+            "Overpass Hymn",
+            "The Drain Choir",
+        );
+        let id = upsert_track(&conn, &t).unwrap();
+        conn.execute("UPDATE tracks SET added_at = 42 WHERE id = ?1", [id])
+            .unwrap();
+
+        t.title = "Signal Fires (Live)".into();
+        t.size = 1;
+        t.mtime = 1_800_000_000;
+        assert_eq!(upsert_track(&conn, &t).unwrap(), id);
+
+        let stored = get_track(&conn, id).unwrap();
+        assert_eq!(stored.title, "Signal Fires (Live)");
+        assert_eq!(stored.size, 1);
+        assert_eq!(stored.added_at, 42);
+        let stamps = track_stamps(&conn, folder.id).unwrap();
+        assert_eq!(
+            stamps,
+            vec![TrackStamp {
+                id,
+                path: t.path.clone(),
+                size: 1,
+                mtime: 1_800_000_000
+            }]
+        );
+    }
+
+    #[test]
+    fn album_artist_groups_compilation_tracks() {
+        let conn = open_in_memory().unwrap();
+        let folder = add_folder(&conn, r"D:\Music").unwrap();
+        let mut a = sample(folder.id, r"D:\Music\1.flac", "One", "Mixtape", "Juno Vale");
+        a.album_artist = Some("Various Artists".into());
+        let mut b = sample(
+            folder.id,
+            r"D:\Music\2.flac",
+            "Two",
+            "Mixtape",
+            "Pila Okafor",
+        );
+        b.album_artist = Some("Various Artists".into());
+        b.track_number = Some(2);
+        let ia = upsert_track(&conn, &a).unwrap();
+        let ib = upsert_track(&conn, &b).unwrap();
+
+        let ta = get_track(&conn, ia).unwrap();
+        let tb = get_track(&conn, ib).unwrap();
+        assert_eq!(ta.album_id, tb.album_id);
+        assert_eq!(ta.album_artist, "Various Artists");
+        assert_eq!(tb.artist, "Pila Okafor");
+        let titles: Vec<_> = album_tracks(&conn, ta.album_id)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.title)
+            .collect();
+        assert_eq!(titles, ["One", "Two"]);
+    }
+
+    #[test]
+    fn album_tracks_follow_disc_then_track_order() {
+        let conn = open_in_memory().unwrap();
+        let folder = add_folder(&conn, r"D:\Music").unwrap();
+        for (path, title, disc, n) in [
+            ("d2t1.flac", "C", Some(2), Some(1)),
+            ("d1t2.flac", "B", Some(1), Some(2)),
+            ("nonum.flac", "D", Some(2), None),
+            ("d1t1.flac", "A", None, Some(1)),
+        ] {
+            let mut t = sample(folder.id, path, title, "Album", "Artist");
+            t.disc_number = disc;
+            t.track_number = n;
+            upsert_track(&conn, &t).unwrap();
+        }
+        let album_id = list_albums(&conn, AlbumSort::Title).unwrap()[0].id;
+        let titles: Vec<_> = album_tracks(&conn, album_id)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.title)
+            .collect();
+        assert_eq!(titles, ["A", "B", "C", "D"]);
+    }
+
+    #[test]
+    fn list_albums_summarises_and_sorts() {
+        let conn = open_in_memory().unwrap();
+        let folder = add_folder(&conn, r"D:\Music").unwrap();
+        let mut old = sample(folder.id, "a.mp3", "x", "Zebra", "Ava Mireles");
+        old.format = Format::Mp3;
+        old.year = Some(2019);
+        upsert_track(&conn, &old).unwrap();
+        let mut b1 = sample(folder.id, "b1.flac", "y", "Apple", "Cardo Ruiz");
+        b1.year = Some(2024);
+        let mut b2 = b1.clone();
+        b2.path = "b2.mp3".into();
+        b2.format = Format::Mp3;
+        upsert_track(&conn, &b1).unwrap();
+        upsert_track(&conn, &b2).unwrap();
+        conn.execute("UPDATE albums SET added_at = 1 WHERE title = 'Zebra'", [])
+            .unwrap();
+
+        let by_title = list_albums(&conn, AlbumSort::Title).unwrap();
+        assert_eq!(
+            by_title
+                .iter()
+                .map(|a| a.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Apple", "Zebra"]
+        );
+        assert_eq!(by_title[0].format, Format::Flac);
+        assert_eq!(by_title[0].track_count, 2);
+        assert_eq!(by_title[0].duration_ms, 400_000);
+        assert_eq!(by_title[1].format, Format::Mp3);
+
+        let recent = list_albums(&conn, AlbumSort::RecentlyAdded).unwrap();
+        assert_eq!(recent[0].title, "Apple");
+        let by_year = list_albums(&conn, AlbumSort::Year).unwrap();
+        assert_eq!(by_year[0].year, Some(2024));
+        let by_artist = list_albums(&conn, AlbumSort::Artist).unwrap();
+        assert_eq!(by_artist[0].artist, "Ava Mireles");
+
+        let stats = library_stats(&conn).unwrap();
+        assert_eq!(
+            stats,
+            LibraryStats {
+                albums: 2,
+                tracks: 3,
+                bytes: 75_000_000
+            }
+        );
+    }
+
+    #[test]
+    fn removing_tracks_and_folders_prunes_orphans() {
+        let mut conn = open_in_memory().unwrap();
+        let music = add_folder(&conn, r"D:\Music").unwrap();
+        let rips = add_folder(&conn, r"D:\Rips").unwrap();
+        upsert_track(
+            &conn,
+            &sample(music.id, "m1.flac", "a", "Kept", "Kemi Arroyo"),
+        )
+        .unwrap();
+        upsert_track(&conn, &sample(rips.id, "r1.flac", "b", "Gone", "Juno Vale")).unwrap();
+        let removed_track = upsert_track(
+            &conn,
+            &sample(music.id, "m2.flac", "c", "Single", "Mika Torrens"),
+        )
+        .unwrap();
+        let cover =
+            upsert_cover(&conn, "abc", CoverSource::Embedded, Some(600), Some(600)).unwrap();
+        let single_album = get_track(&conn, removed_track).unwrap().album_id;
+        set_album_cover(&conn, single_album, Some(cover)).unwrap();
+
+        assert_eq!(
+            delete_tracks(&conn, &["m2.flac", "missing.flac"]).unwrap(),
+            1
+        );
+        let pruned = prune_orphans(&conn).unwrap();
+        assert_eq!(
+            pruned,
+            Pruned {
+                albums: 1,
+                artists: 1,
+                covers: 1
+            }
+        );
+
+        remove_folder(&mut conn, rips.id).unwrap();
+        let albums = list_albums(&conn, AlbumSort::Title).unwrap();
+        assert_eq!(albums.len(), 1);
+        assert_eq!(albums[0].title, "Kept");
+        let artists: i64 = conn
+            .query_row("SELECT count(*) FROM artists", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(artists, 1);
+        assert!(matches!(
+            remove_folder(&mut conn, rips.id),
+            Err(Error::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn format_is_constrained() {
+        let conn = open_in_memory().unwrap();
+        let folder = add_folder(&conn, r"D:\Music").unwrap();
+        upsert_track(&conn, &sample(folder.id, "a.flac", "a", "A", "B")).unwrap();
+        let bad = conn.execute("UPDATE tracks SET format = 'ogg'", []);
+        assert!(bad.is_err());
+    }
+}
