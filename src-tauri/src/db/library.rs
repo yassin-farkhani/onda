@@ -491,6 +491,18 @@ pub fn get_track(conn: &Connection, id: i64) -> Result<Track> {
     .ok_or(Error::NotFound("track"))
 }
 
+/// Tracks by id, in the order given. Ids that no longer exist are left out.
+pub fn tracks_by_ids(conn: &Connection, ids: &[i64]) -> Result<Vec<Track>> {
+    let mut stmt = conn.prepare_cached(&format!("{} WHERE t.id = ?1", track_select()))?;
+    let mut tracks = Vec::with_capacity(ids.len());
+    for &id in ids {
+        if let Some(track) = stmt.query_row([id], |r| track_from_row(r, 0)).optional()? {
+            tracks.push(track);
+        }
+    }
+    Ok(tracks)
+}
+
 /// Tracks of an album in disc and track order.
 pub fn album_tracks(conn: &Connection, album_id: i64) -> Result<Vec<Track>> {
     let sql = format!(
@@ -905,6 +917,15 @@ pub(crate) mod tests {
             .map(|t| t.title)
             .collect();
         assert_eq!(by_title, ["First", "Only", "Second", "Solo"]);
+
+        // By id: the caller's order, missing ids dropped.
+        let ids = [tracks[3].id, 9999, tracks[0].id];
+        let picked: Vec<_> = tracks_by_ids(&conn, &ids)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.title)
+            .collect();
+        assert_eq!(picked, ["Solo", "First"]);
 
         // Coverless albums, optionally under a path.
         let missing = albums_missing_cover(&conn, folder.id, None).unwrap();

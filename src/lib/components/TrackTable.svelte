@@ -29,6 +29,7 @@
     showFormat = true,
     virtual = false,
     label,
+    onplay,
   }: {
     tracks: TrackRowData[];
     playingId?: string | number;
@@ -39,6 +40,8 @@
     /** Render only the rows in view (for long lists). */
     virtual?: boolean;
     label: string;
+    /** Double-click or Enter on row `index`. */
+    onplay?: (index: number) => void;
   } = $props();
 
   // Fixed so the virtual list can place rows without measuring them.
@@ -49,6 +52,14 @@
   /** In a virtual table, scrolls row `index` to the top. */
   export function scrollToIndex(index: number) {
     list?.scrollToIndex(index);
+  }
+
+  // Enter plays; a single click only focuses, as in most players (double-click plays).
+  function keydown(e: KeyboardEvent, index: number) {
+    if (e.key === "Enter" && onplay) {
+      e.preventDefault();
+      onplay(index);
+    }
   }
 
   const columns = $derived(
@@ -65,7 +76,7 @@
   );
 </script>
 
-{#snippet rowContent(track: TrackRowData)}
+{#snippet rowContent(track: TrackRowData, index: number)}
   {@const playing = track.id === playingId}
   <span class="onda-track__n">{track.n}</span>
   {#if showCover}<span class="thumb"><Cover art={track.art ?? 0} src={track.cover} /></span>{/if}
@@ -77,6 +88,16 @@
   {#if showFormat}<span class="onda-track__format format">{track.format}</span>{/if}
   <span class="onda-track__time">{formatTime(track.seconds)}</span>
   {#if playing}<span class="visually-hidden">(playing)</span>{/if}
+  {#if onplay}
+    <!-- A native button over the whole row: focusable, and named for screen readers. -->
+    <button
+      type="button"
+      class="hit"
+      aria-label="Play {track.title}"
+      ondblclick={() => onplay(index)}
+      onkeydown={(e) => keydown(e, index)}
+    ></button>
+  {/if}
 {/snippet}
 
 <div class="table" class:has-album={showAlbum} class:has-format={showFormat} style:--columns={columns}>
@@ -90,18 +111,18 @@
   </div>
   {#if virtual}
     <VirtualList bind:this={list} items={tracks} rowHeight={ROW_HEIGHT} {label}>
-      {#snippet row(track)}
+      {#snippet row(track, index)}
         <div class="onda-track fixed" class:is-playing={track.id === playingId}>
-          {@render rowContent(track)}
+          {@render rowContent(track, index)}
         </div>
       {/snippet}
     </VirtualList>
   {:else}
     <ol class="onda-tracks" aria-label={label}>
-      {#each tracks as track (track.id)}
+      {#each tracks as track, index (track.id)}
         {@const playing = track.id === playingId}
         <li class="onda-track" class:is-playing={playing} aria-current={playing ? "true" : undefined}>
-          {@render rowContent(track)}
+          {@render rowContent(track, index)}
         </li>
       {/each}
     </ol>
@@ -124,6 +145,19 @@
   }
   .onda-track {
     min-height: 64px;
+  }
+  .table :global(.onda-track) {
+    position: relative;
+  }
+  .hit {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: inherit;
+    cursor: default;
   }
   .onda-track.fixed {
     height: 100%;

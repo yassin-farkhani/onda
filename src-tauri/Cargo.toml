@@ -27,6 +27,7 @@ lofty = "0.26"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 tauri-plugin-dialog = "2"
 notify-debouncer-full = "0.8.0"
+rodio = { version = "0.23.0", default-features = false, features = ["playback", "symphonia-flac", "symphonia-mp3"] }
 
 # https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

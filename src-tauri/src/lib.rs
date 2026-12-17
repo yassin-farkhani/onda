@@ -4,6 +4,7 @@ mod commands;
 mod db;
 mod error;
 mod library;
+mod player;
 
 use std::path::PathBuf;
 
@@ -52,6 +53,12 @@ pub fn run() {
             let conn = db::open(&paths.db)?;
             let folders = db::library::list_folders(&conn)?;
             let watch = db::settings::get_or(&conn, library::watcher::SETTING_WATCH, true)?;
+            let volume = db::settings::get_or(
+                &conn,
+                player::engine::SETTING_VOLUME,
+                player::engine::DEFAULT_VOLUME,
+            )?;
+            app.manage(player::engine::Engine::start(app.handle().clone(), volume));
 
             // Catch up with changes made while Onda was closed.
             let folder_ids: Vec<i64> = folders.iter().map(|f| f.id).collect();
@@ -82,6 +89,13 @@ pub fn run() {
             commands::library::list_artists,
             commands::library::list_tracks,
             commands::library::cover_dir,
+            commands::player::play,
+            commands::player::toggle_playback,
+            commands::player::seek,
+            commands::player::next_track,
+            commands::player::previous_track,
+            commands::player::set_volume,
+            commands::player::player_state,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -2,74 +2,92 @@
   import Icon from "./Icon.svelte";
   import Cover from "./Cover.svelte";
   import Slider from "./Slider.svelte";
-  import { formatTime } from "#lib/format.ts";
-  import { nowPlaying } from "#lib/placeholder.ts";
+  import { formatChip, formatTime } from "#lib/format.ts";
+  import { player } from "#lib/stores/player.svelte.ts";
+  import { library } from "#lib/stores/library.svelte.ts";
 
-  // Local placeholder state until the audio engine drives it (step 7).
-  let playing = $state(true);
-  let position = $state(nowPlaying.position);
-  let volume = $state(Math.round(nowPlaying.volume * 100));
-  let shuffle = $state(false);
-  let repeat = $state(false);
-  let liked = $state(false);
+  const track = $derived(player.track);
+  const duration = $derived(track ? Math.round(track.durationMs / 1000) : 0);
+  const position = $derived(Math.min(Math.floor(player.positionMs / 1000), duration));
+  const volume = $derived(Math.round(player.state.volume * 100));
 </script>
 
 <footer class="player" aria-label="Player">
   <div class="track">
-    <a class="cover" href="/album/{nowPlaying.albumId}" aria-label="Open album {nowPlaying.title}">
-      <Cover art={nowPlaying.art} />
-    </a>
-    <div class="text">
-      <p class="title">{nowPlaying.title}</p>
-      <p class="artist">{nowPlaying.artist}</p>
-    </div>
-    <button
-      type="button"
-      class="onda-btn onda-btn--icon like"
-      aria-label="Like"
-      aria-pressed={liked}
-      onclick={() => (liked = !liked)}
-    >
-      <Icon name="heart" />
-    </button>
+    {#if track}
+      <a class="cover" href="/album/{track.albumId}" aria-label="Open album {track.album}">
+        <Cover src={library.coverSrc(track.coverHash)} />
+      </a>
+      <div class="text">
+        <p class="title">{track.title}</p>
+        {#if player.state.error}
+          <p class="artist error" role="status" title={player.state.error}>{player.state.error}</p>
+        {:else}
+          <p class="artist">{track.artist}</p>
+        {/if}
+      </div>
+    {:else}
+      <span class="cover"><Cover /></span>
+      <div class="text">
+        <p class="title idle">Nothing playing</p>
+        <p class="artist">Double-click a track to play it</p>
+      </div>
+    {/if}
   </div>
 
   <div class="transport">
     <div class="controls">
-      <button type="button" class="onda-btn onda-btn--icon" aria-label="Shuffle" aria-pressed={shuffle} onclick={() => (shuffle = !shuffle)}>
+      <!-- Shuffle and repeat come with the queue (step 8). -->
+      <button type="button" class="onda-btn onda-btn--icon" aria-label="Shuffle" disabled>
         <Icon name="shuffle" />
       </button>
-      <button type="button" class="onda-btn onda-btn--icon" aria-label="Previous">
+      <button type="button" class="onda-btn onda-btn--icon" aria-label="Previous" disabled={!track} onclick={() => player.previous()}>
         <Icon name="previous" />
       </button>
-      <button type="button" class="onda-play" aria-label={playing ? "Pause" : "Play"} onclick={() => (playing = !playing)}>
-        <span class="unslant"><Icon name={playing ? "pause" : "play"} size={26} /></span>
+      <button
+        type="button"
+        class="onda-play"
+        aria-label={player.playing ? "Pause" : "Play"}
+        disabled={!track}
+        onclick={() => player.toggle()}
+      >
+        <span class="unslant"><Icon name={player.playing ? "pause" : "play"} size={26} /></span>
       </button>
-      <button type="button" class="onda-btn onda-btn--icon" aria-label="Next">
+      <button type="button" class="onda-btn onda-btn--icon" aria-label="Next" disabled={!player.hasNext} onclick={() => player.next()}>
         <Icon name="next" />
       </button>
-      <button type="button" class="onda-btn onda-btn--icon" aria-label="Repeat" aria-pressed={repeat} onclick={() => (repeat = !repeat)}>
+      <button type="button" class="onda-btn onda-btn--icon" aria-label="Repeat" disabled>
         <Icon name="repeat" />
       </button>
     </div>
     <div class="seek">
       <span class="onda-time">{formatTime(position)}</span>
       <Slider
-        bind:value={position}
-        max={nowPlaying.duration}
+        value={position}
+        max={duration}
         label="Seek"
-        valueText="{formatTime(position)} of {formatTime(nowPlaying.duration)}"
+        valueText="{formatTime(position)} of {formatTime(duration)}"
+        disabled={!track}
+        oninput={(s) => player.scrub(s * 1000)}
+        onchange={(s) => player.commitSeek(s * 1000)}
       />
-      <span class="onda-time">{formatTime(nowPlaying.duration)}</span>
+      <span class="onda-time">{formatTime(duration)}</span>
     </div>
   </div>
 
   <div class="extras">
-    <span class="onda-chip">{nowPlaying.format}</span>
+    {#if track}<span class="onda-chip">{formatChip(track)}</span>{/if}
     <a class="onda-btn onda-btn--icon" href="/queue" aria-label="Queue"><Icon name="queue" /></a>
-    <button type="button" class="onda-btn onda-btn--icon" aria-label="Mute"><Icon name="volume" /></button>
+    <button
+      type="button"
+      class="onda-btn onda-btn--icon"
+      aria-label={volume === 0 ? "Unmute" : "Mute"}
+      onclick={() => player.toggleMute()}
+    >
+      <Icon name={volume === 0 ? "volume-off" : "volume"} />
+    </button>
     <div class="volume">
-      <Slider bind:value={volume} label="Volume" valueText="{volume}%" knob="hover" />
+      <Slider value={volume} label="Volume" valueText="{volume}%" knob="hover" oninput={(v) => player.setVolume(v / 100)} />
     </div>
   </div>
 </footer>
@@ -118,9 +136,11 @@
     text-overflow: ellipsis;
   }
 
-  /* A liked track shows a solid heart, not only a recoloured outline. */
-  .like[aria-pressed="true"] :global(path) {
-    fill: currentColor;
+  .title.idle {
+    color: var(--text-muted);
+  }
+  .artist.error {
+    color: var(--danger);
   }
 
   .transport {

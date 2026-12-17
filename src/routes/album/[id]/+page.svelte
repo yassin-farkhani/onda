@@ -8,6 +8,7 @@
   import { album as loadAlbum, type AlbumDetail } from "#lib/api/library.ts";
   import { library } from "#lib/stores/library.svelte.ts";
   import { libraryView } from "#lib/stores/libraryView.svelte.ts";
+  import { player } from "#lib/stores/player.svelte.ts";
   import { commonFolder, formatBytes, formatDate, formatQuality, plural } from "#lib/format.ts";
 
   const id = $derived(Number(page.params.id));
@@ -54,6 +55,7 @@
   const qualities = $derived([...new Set(tracks.map(formatQuality))].join(", "));
   const bytes = $derived(tracks.reduce((sum, t) => sum + t.size, 0));
   const folder = $derived(commonFolder(tracks.map((t) => t.path)));
+  const playAt = (index: number) => player.play(tracks.map((t) => t.id), index);
 </script>
 
 {#if album}
@@ -66,9 +68,9 @@
       <p class="meta">
         {album.year ? `${album.year} · ` : ""}{plural(album.trackCount, "track")} · {minutes} min
       </p>
-      <!-- Playback arrives in step 7, playlists in step 9. -->
+      <!-- Shuffle comes with the queue (step 8), playlists in step 9. -->
       <div class="buttons">
-        <button type="button" class="onda-btn onda-btn--primary" disabled><span><Icon name="play" size={20} />Play</span></button>
+        <button type="button" class="onda-btn onda-btn--primary" disabled={tracks.length === 0} onclick={() => playAt(0)}><span><Icon name="play" size={20} />Play</span></button>
         <button type="button" class="onda-btn" disabled><Icon name="shuffle" size={20} />Shuffle</button>
         <button type="button" class="onda-btn" disabled><Icon name="plus" size={20} />Add to playlist</button>
       </div>
@@ -76,7 +78,15 @@
   </header>
 
   <div class="body">
-    <TrackTable tracks={rows} {showArtist} showAlbum={false} showFormat={false} label="Tracks on {album.title}" />
+    <TrackTable
+      tracks={rows}
+      {showArtist}
+      showAlbum={false}
+      showFormat={false}
+      playingId={player.track?.id}
+      onplay={playAt}
+      label="Tracks on {album.title}"
+    />
 
     <aside class="details">
       <Panel title="Details">

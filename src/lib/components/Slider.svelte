@@ -12,6 +12,8 @@
     valueText,
     knob = "always",
     disabled = false,
+    oninput,
+    onchange,
   }: {
     value?: number;
     min?: number;
@@ -21,6 +23,10 @@
     valueText?: string;
     knob?: "always" | "hover";
     disabled?: boolean;
+    /** Every step while dragging or typing. */
+    oninput?: (value: number) => void;
+    /** When a drag ends or a key step lands. */
+    onchange?: (value: number) => void;
   } = $props();
 
   const pct = $derived(max > min ? ((value - min) / (max - min)) * 100 : 0);
@@ -38,6 +44,8 @@
     {step}
     {disabled}
     bind:value
+    oninput={(e) => oninput?.(e.currentTarget.valueAsNumber)}
+    onchange={(e) => onchange?.(e.currentTarget.valueAsNumber)}
     aria-label={label}
     aria-valuetext={valueText}
   />

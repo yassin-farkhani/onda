@@ -13,11 +13,13 @@
   import WindowControls from "#lib/components/WindowControls.svelte";
   import { topbar } from "#lib/stores/topbar.svelte.ts";
   import { library } from "#lib/stores/library.svelte.ts";
+  import { player } from "#lib/stores/player.svelte.ts";
 
   let { children }: { children: Snippet } = $props();
 
   onMount(() => {
     void library.start();
+    void player.start();
   });
 
   // Pages scroll inside .content, not the window, so SvelteKit does not manage

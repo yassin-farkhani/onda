@@ -8,6 +8,7 @@
   import { useTopbarActions } from "#lib/stores/topbar.svelte.ts";
   import { library } from "#lib/stores/library.svelte.ts";
   import { libraryView as view, type LibraryTab } from "#lib/stores/libraryView.svelte.ts";
+  import { player } from "#lib/stores/player.svelte.ts";
   import { rescan, type AlbumSort, type AlbumSummary } from "#lib/api/library.ts";
   import { formatBytes, formatName, formatShort, formatTime, isNew, plural, railLetter } from "#lib/format.ts";
 
@@ -204,7 +205,15 @@
         {/snippet}
       </VirtualList>
     {:else if view.tab === "tracks"}
-      <TrackTable bind:this={list} tracks={trackRows} showCover virtual label="All tracks" />
+      <TrackTable
+        bind:this={list}
+        tracks={trackRows}
+        showCover
+        virtual
+        playingId={player.track?.id}
+        onplay={(i) => player.play(view.tracks.map((t) => t.id), i)}
+        label="All tracks"
+      />
     {:else}
       <ul class="folders" aria-label="Library folders">
         {#each library.folders as folder (folder.id)}

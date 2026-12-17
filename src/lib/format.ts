@@ -64,3 +64,9 @@ export function railLetter(text: string): string {
   const c = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").charAt(0).toUpperCase();
   return c >= "A" && c <= "Z" ? c : "#";
 }
+
+/** Short quality for the player bar chip: "FLAC · 16/44.1", "MP3 · 320". */
+export function formatChip(t: Pick<Track, "format" | "bitDepth" | "sampleRate" | "bitrate">): string {
+  if (t.format === "mp3") return t.bitrate ? `MP3 · ${t.bitrate}` : "MP3";
+  return t.bitDepth && t.sampleRate ? `FLAC · ${t.bitDepth}/${t.sampleRate / 1000}` : "FLAC";
+}

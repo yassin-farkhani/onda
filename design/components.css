@@ -33,6 +33,7 @@
 }
 .onda-play:active { transform: skewX(var(--slant)) translate(3px, 3px); box-shadow: var(--shadow-1); }
 .onda-play--xl { width: 76px; height: 76px; box-shadow: var(--shadow-3); }
+.onda-play:disabled, .onda-play:disabled:active { opacity: 0.45; cursor: not-allowed; box-shadow: none; transform: skewX(var(--slant)); }
 
 /* Tabs */
 .onda-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); }

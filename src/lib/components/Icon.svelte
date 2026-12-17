@@ -10,6 +10,7 @@
     repeat: "M4 12V8h14 M15 5l3 3-3 3 M20 12v4H6 M9 19l-3-3 3-3",
     heart: "M12 19.5l-7.2-7.2a4.3 4.3 0 0 1 6.1-6.1l1.1 1.1 1.1-1.1a4.3 4.3 0 0 1 6.1 6.1z",
     volume: "M4 9h4l5-4v14l-5-4H4z M16.5 9.5a3.5 3.5 0 0 1 0 5 M19 7a7 7 0 0 1 0 10",
+    "volume-off": "M4 9h4l5-4v14l-5-4H4z M16 9.5l5 5 M21 9.5l-5 5",
     grid: "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z",
     list: "M9 6h12 M9 12h12 M9 18h12 M3.5 6h1 M3.5 12h1 M3.5 18h1",
     "chevron-down": "M6 9l6 6 6-6",
