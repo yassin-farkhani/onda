@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { Track } from "./library.ts";
+import type { Playlist } from "./playlists.ts";
 
 export type Repeat = "off" | "all" | "one";
 
@@ -21,15 +22,6 @@ export interface QueueState {
   context: string | null;
   shuffle: boolean;
   repeat: Repeat;
-}
-
-export interface Playlist {
-  id: number;
-  name: string;
-  trackCount: number;
-  durationMs: number;
-  createdAt: number;
-  updatedAt: number;
 }
 
 export interface PlayerState {

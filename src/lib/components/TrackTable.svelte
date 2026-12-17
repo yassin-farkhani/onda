@@ -2,6 +2,8 @@
   /** What a row shows. Placeholder tracks and real ones both map to this. */
   export interface TrackRowData {
     id: string | number;
+    /** The track, when `id` is something else (a playlist entry). Marks the playing row. */
+    trackId?: number;
     /** Track number, or the position in the list. */
     n: number | string;
     title: string;
@@ -31,6 +33,9 @@
     label,
     onplay,
     oncontext,
+    ondragstart,
+    onmove,
+    dropIndex = null,
   }: {
     tracks: TrackRowData[];
     playingId?: string | number;
@@ -45,12 +50,25 @@
     onplay?: (index: number) => void;
     /** Right-click or the menu key on row `index`. */
     oncontext?: (index: number, e: MouseEvent) => void;
+    /** Pointer pressed on row `index`: may start dragging it. */
+    ondragstart?: (index: number, e: PointerEvent) => void;
+    /** Alt+Up or Alt+Down on row `index`, for lists that can be reordered. */
+    onmove?: (index: number, delta: -1 | 1) => void;
+    /** Where a dragged row would land, drawn as a line before that row. */
+    dropIndex?: number | null;
   } = $props();
 
   // Fixed so the virtual list can place rows without measuring them.
   const ROW_HEIGHT = 64;
 
   let list: { scrollToIndex(index: number): void } | undefined = $state();
+  let rows: HTMLElement | undefined = $state();
+
+  /** The gap between rows nearest to `clientY`, from 0 (before the first) to the row count. */
+  export function gapAt(clientY: number): number {
+    const top = rows?.getBoundingClientRect().top ?? 0;
+    return Math.max(0, Math.min(tracks.length, Math.round((clientY - top) / ROW_HEIGHT)));
+  }
 
   /** In a virtual table, scrolls row `index` to the top. */
   export function scrollToIndex(index: number) {
@@ -62,8 +80,13 @@
     if (e.key === "Enter" && onplay) {
       e.preventDefault();
       onplay(index);
+    } else if (e.altKey && onmove && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault();
+      onmove(index, e.key === "ArrowUp" ? -1 : 1);
     }
   }
+
+  const isPlaying = (track: TrackRowData) => playingId !== undefined && (track.trackId ?? track.id) === playingId;
 
   const columns = $derived(
     [
@@ -80,7 +103,7 @@
 </script>
 
 {#snippet rowContent(track: TrackRowData, index: number)}
-  {@const playing = track.id === playingId}
+  {@const playing = isPlaying(track)}
   <span class="onda-track__n">{track.n}</span>
   {#if showCover}<span class="thumb"><Cover art={track.art ?? 0} src={track.cover} /></span>{/if}
   <span class="main">
@@ -97,9 +120,11 @@
       type="button"
       class="hit"
       aria-label="Play {track.title}"
+      data-row={index}
       ondblclick={() => onplay(index)}
       onkeydown={(e) => keydown(e, index)}
       oncontextmenu={(e) => oncontext?.(index, e)}
+      onpointerdown={(e) => ondragstart?.(index, e)}
     ></button>
   {/if}
 {/snippet}
@@ -113,24 +138,29 @@
     {#if showFormat}<span class="format">Format</span>{/if}
     <span class="time">Time</span>
   </div>
-  {#if virtual}
-    <VirtualList bind:this={list} items={tracks} rowHeight={ROW_HEIGHT} {label}>
-      {#snippet row(track, index)}
-        <div class="onda-track fixed" class:is-playing={track.id === playingId}>
-          {@render rowContent(track, index)}
-        </div>
-      {/snippet}
-    </VirtualList>
-  {:else}
-    <ol class="onda-tracks" aria-label={label}>
-      {#each tracks as track, index (track.id)}
-        {@const playing = track.id === playingId}
-        <li class="onda-track" class:is-playing={playing} aria-current={playing ? "true" : undefined}>
-          {@render rowContent(track, index)}
-        </li>
-      {/each}
-    </ol>
-  {/if}
+  <div class="rows" bind:this={rows}>
+    {#if dropIndex !== null}
+      <div class="drop-line" style:top="{dropIndex * ROW_HEIGHT}px" aria-hidden="true"></div>
+    {/if}
+    {#if virtual}
+      <VirtualList bind:this={list} items={tracks} rowHeight={ROW_HEIGHT} {label}>
+        {#snippet row(track, index)}
+          <div class="onda-track fixed" class:is-playing={isPlaying(track)}>
+            {@render rowContent(track, index)}
+          </div>
+        {/snippet}
+      </VirtualList>
+    {:else}
+      <ol class="onda-tracks" aria-label={label}>
+        {#each tracks as track, index (track.id)}
+          {@const playing = isPlaying(track)}
+          <li class="onda-track" class:is-playing={playing} aria-current={playing ? "true" : undefined}>
+            {@render rowContent(track, index)}
+          </li>
+        {/each}
+      </ol>
+    {/if}
+  </div>
 </div>
 
 <style>
@@ -141,6 +171,20 @@
   .onda-tracks__head {
     margin-bottom: var(--space-2);
   }
+  .rows {
+    position: relative;
+  }
+  .drop-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    z-index: 1;
+    height: 4px;
+    margin-top: -2px;
+    background: var(--accent);
+    border: var(--stroke-1) solid var(--ink);
+    pointer-events: none;
+  }
   .onda-tracks__head .n {
     text-align: center;
   }
@@ -149,6 +193,8 @@
   }
   .onda-track {
     min-height: 64px;
+    height: 64px;
+    box-sizing: border-box;
   }
   .table :global(.onda-track) {
     position: relative;

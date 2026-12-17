@@ -12,15 +12,19 @@
   import SearchField from "#lib/components/SearchField.svelte";
   import WindowControls from "#lib/components/WindowControls.svelte";
   import ContextMenu from "#lib/components/ContextMenu.svelte";
+  import DragGhost from "#lib/components/DragGhost.svelte";
+  import PlaylistPicker from "#lib/components/PlaylistPicker.svelte";
   import { topbar } from "#lib/stores/topbar.svelte.ts";
   import { library } from "#lib/stores/library.svelte.ts";
   import { player } from "#lib/stores/player.svelte.ts";
+  import { playlists } from "#lib/stores/playlists.svelte.ts";
 
   let { children }: { children: Snippet } = $props();
 
   onMount(() => {
     void library.start();
     void player.start();
+    void playlists.start();
   });
 
   // Pages scroll inside .content, not the window, so SvelteKit does not manage
@@ -67,6 +71,8 @@
     <PlayerBar />
   {/if}
   <ContextMenu />
+  <DragGhost />
+  <PlaylistPicker />
 </div>
 
 <style>

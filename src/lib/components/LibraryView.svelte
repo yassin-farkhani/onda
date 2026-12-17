@@ -10,6 +10,7 @@
   import { libraryView as view, type LibraryTab } from "#lib/stores/libraryView.svelte.ts";
   import { player } from "#lib/stores/player.svelte.ts";
   import { openAlbumMenu, openTrackMenu } from "#lib/menus.ts";
+  import { trackDrag } from "#lib/stores/trackDrag.svelte.ts";
   import { rescan, type AlbumSort, type AlbumSummary } from "#lib/api/library.ts";
   import { formatBytes, formatName, formatShort, formatTime, isNew, plural, railLetter } from "#lib/format.ts";
 
@@ -216,6 +217,7 @@
         playingId={player.track?.id}
         onplay={(i) => player.play(view.tracks.map((t) => t.id), { start: i, context: "All tracks" })}
         oncontext={(i, e) => openTrackMenu(e, [view.tracks[i].id])}
+        ondragstart={(i, e) => trackDrag.begin(e, [view.tracks[i].id], view.tracks[i].title)}
         label="All tracks"
       />
     {:else}

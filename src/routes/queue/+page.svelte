@@ -19,7 +19,7 @@
   const upcoming = $derived(player.upcoming);
   /** Position of the first upcoming entry in the whole queue. */
   const base = $derived(player.queue.index === null ? 0 : player.queue.index + 1);
-  const durationS = $derived(current ? Math.round(current.durationMs / 1000) : 0);
+  const durationS = $derived(current ? Math.floor(current.durationMs / 1000) : 0);
   const positionS = $derived(Math.min(Math.floor(player.positionMs / 1000), durationS));
   const leftMs = $derived(
     upcoming.reduce((sum, e) => sum + e.track.durationMs, 0) + (current ? current.durationMs - player.positionMs : 0),

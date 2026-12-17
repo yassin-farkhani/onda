@@ -7,7 +7,7 @@
   import { library } from "#lib/stores/library.svelte.ts";
 
   const track = $derived(player.track);
-  const duration = $derived(track ? Math.round(track.durationMs / 1000) : 0);
+  const duration = $derived(track ? Math.floor(track.durationMs / 1000) : 0);
   const position = $derived(Math.min(Math.floor(player.positionMs / 1000), duration));
   const volume = $derived(Math.round(player.state.volume * 100));
 </script>

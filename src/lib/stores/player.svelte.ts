@@ -3,6 +3,7 @@
 // changes. Commands go straight to Rust; the UI follows the events.
 
 import * as api from "#lib/api/player.ts";
+import type { Playlist } from "#lib/api/playlists.ts";
 
 const REPEAT_ORDER: api.Repeat[] = ["off", "all", "one"];
 
@@ -100,7 +101,7 @@ class PlayerStore {
     void api.setRepeat(next).catch(this.fail);
   }
 
-  saveQueueAsPlaylist(name: string): Promise<api.Playlist> {
+  saveQueueAsPlaylist(name: string): Promise<Playlist> {
     return api.saveQueueAsPlaylist(name);
   }
 

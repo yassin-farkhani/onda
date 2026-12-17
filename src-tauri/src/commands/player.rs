@@ -1,7 +1,7 @@
 //! Playback and queue commands. They hand work to the audio engine and return
 //! at once; the engine reports back through `player://state` and `queue://changed`.
 
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::db::library::Track;
 use crate::db::playlists::{self, Playlist};
@@ -113,6 +113,7 @@ pub fn queue_state(engine: State<'_, Engine>) -> QueueSnapshot {
 /// Saves the whole queue, in order, as a new playlist.
 #[tauri::command]
 pub fn save_queue_as_playlist(
+    app: AppHandle,
     db: State<'_, Db>,
     engine: State<'_, Engine>,
     name: String,
@@ -121,10 +122,14 @@ pub fn save_queue_as_playlist(
     if ids.is_empty() {
         return Err(Error::Invalid("the queue is empty".into()));
     }
-    let mut conn = db.lock();
-    let playlist = playlists::create(&conn, &name)?;
-    playlists::add_tracks(&mut conn, playlist.id, &ids, None)?;
-    playlists::get(&conn, playlist.id)
+    let playlist = {
+        let mut conn = db.lock();
+        let playlist = playlists::create(&conn, &name)?;
+        playlists::add_tracks(&mut conn, playlist.id, &ids, None)?;
+        playlists::get(&conn, playlist.id)?
+    };
+    super::playlists::changed(&app);
+    Ok(playlist)
 }
 
 #[tauri::command]

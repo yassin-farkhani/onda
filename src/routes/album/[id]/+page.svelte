@@ -10,6 +10,8 @@
   import { libraryView } from "#lib/stores/libraryView.svelte.ts";
   import { player } from "#lib/stores/player.svelte.ts";
   import { openTrackMenu } from "#lib/menus.ts";
+  import { playlistPicker } from "#lib/stores/playlistPicker.svelte.ts";
+  import { trackDrag } from "#lib/stores/trackDrag.svelte.ts";
   import { commonFolder, formatBytes, formatDate, formatQuality, plural } from "#lib/format.ts";
 
   const id = $derived(Number(page.params.id));
@@ -17,20 +19,26 @@
   let error = $state<string | null>(null);
 
   $effect(() => {
-    const albumId = id;
+    // Read from the URL, not `id`: leaving the page changes the URL just before the page closes.
+    const albumId = Number(page.params.id);
+    if (!Number.isFinite(albumId)) return;
     void library.version;
+    // Set when the id changes or the page closes, so a late answer is dropped.
+    let stale = false;
     loadAlbum(albumId)
       .then((d) => {
-        // Ignore an answer for an album we already navigated away from.
-        if (albumId !== id) return;
+        if (stale) return;
         detail = d;
         error = null;
       })
       .catch((e) => {
-        if (albumId !== id) return;
+        if (stale) return;
         detail = null;
         error = String(e);
       });
+    return () => {
+      stale = true;
+    };
   });
 
   const album = $derived(detail?.album ?? null);
@@ -70,7 +78,6 @@
       <p class="meta">
         {album.year ? `${album.year} · ` : ""}{plural(album.trackCount, "track")} · {minutes} min
       </p>
-      <!-- Playlists come in step 9. -->
       <div class="buttons">
         <button type="button" class="onda-btn onda-btn--primary" disabled={tracks.length === 0} onclick={() => playAt(0)}><span><Icon name="play" size={20} />Play</span></button>
         <button
@@ -81,7 +88,9 @@
         >
           <Icon name="shuffle" size={20} />Shuffle
         </button>
-        <button type="button" class="onda-btn" disabled><Icon name="plus" size={20} />Add to playlist</button>
+        <button type="button" class="onda-btn" disabled={tracks.length === 0} onclick={() => playlistPicker.open(ids)}>
+          <Icon name="plus" size={20} />Add to playlist
+        </button>
       </div>
     </div>
   </header>
@@ -95,6 +104,7 @@
       playingId={player.track?.id}
       onplay={playAt}
       oncontext={(i, e) => openTrackMenu(e, [ids[i]])}
+      ondragstart={(i, e) => trackDrag.begin(e, [ids[i]], tracks[i].title)}
       label="Tracks on {album.title}"
     />
 

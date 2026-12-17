@@ -70,3 +70,19 @@ export function formatChip(t: Pick<Track, "format" | "bitDepth" | "sampleRate" |
   if (t.format === "mp3") return t.bitrate ? `MP3 · ${t.bitrate}` : "MP3";
   return t.bitDepth && t.sampleRate ? `FLAC · ${t.bitDepth}/${t.sampleRate / 1000}` : "FLAC";
 }
+
+/** A total length: "41 min", "2 h 41 min". */
+export function formatDuration(ms: number): string {
+  const minutes = Math.round(ms / 60000);
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/** When something was last changed: "today", "yesterday", or a date. */
+export function formatEdited(unixSeconds: number, now = new Date()): string {
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(now) - day(new Date(unixSeconds * 1000))) / 86_400_000);
+  if (days === 0) return "today";
+  if (days === 1) return "yesterday";
+  return formatDate(unixSeconds);
+}

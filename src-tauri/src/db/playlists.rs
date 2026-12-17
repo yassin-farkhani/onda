@@ -128,6 +128,24 @@ pub fn entries(conn: &Connection, playlist_id: i64) -> Result<Vec<PlaylistEntry>
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Cover hashes of the first `limit` distinct albums with a cover, in playlist
+/// order: the tiles of the playlist's mosaic.
+pub fn cover_hashes(conn: &Connection, playlist_id: i64, limit: usize) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT c.hash
+         FROM playlist_tracks pt
+         JOIN tracks t ON t.id = pt.track_id
+         JOIN albums al ON al.id = t.album_id
+         JOIN covers c ON c.id = al.cover_id
+         WHERE pt.playlist_id = ?1
+         GROUP BY al.id
+         ORDER BY min(pt.position)
+         LIMIT ?2",
+    )?;
+    let rows = stmt.query_map(params![playlist_id, limit as i64], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Inserts tracks at `at` (clamped), or appends them when `at` is `None`.
 pub fn add_tracks(
     conn: &mut Connection,
@@ -333,6 +351,32 @@ mod tests {
             move_entry(&mut conn, p.id, 12345, 0),
             Err(Error::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn mosaic_takes_distinct_album_covers_in_order() {
+        use crate::db::library::{CoverSource, set_album_cover, track_album_id, upsert_cover};
+        let conn = open_in_memory().unwrap();
+        let folder = add_folder(&conn, r"D:\Music").unwrap();
+        let track = |path: &str, album: &str| {
+            upsert_track(&conn, &sample(folder.id, path, path, album, "Artist")).unwrap()
+        };
+        let (a1, a2, b, c) = (
+            track("a1", "A"),
+            track("a2", "A"),
+            track("b", "B"),
+            track("c", "C"),
+        );
+        for (t, hash) in [(a1, "ha"), (b, "hb")] {
+            let cover = upsert_cover(&conn, hash, CoverSource::File, None, None).unwrap();
+            set_album_cover(&conn, track_album_id(&conn, t).unwrap(), Some(cover)).unwrap();
+        }
+        let mut conn = conn;
+        let p = create(&conn, "Mix").unwrap();
+        add_tracks(&mut conn, p.id, &[c, b, a1, a2], None).unwrap();
+        // C has no cover; A appears twice but counts once.
+        assert_eq!(cover_hashes(&conn, p.id, 4).unwrap(), ["hb", "ha"]);
+        assert_eq!(cover_hashes(&conn, p.id, 1).unwrap(), ["hb"]);
     }
 
     #[test]

@@ -2,7 +2,11 @@
   import { page } from "$app/state";
   import Icon from "./Icon.svelte";
   import logo from "#lib/assets/onda-logo.svg";
-  import { playlists } from "#lib/placeholder.ts";
+  import { goto } from "$app/navigation";
+  import NameDialog from "./NameDialog.svelte";
+  import { createPlaylist } from "#lib/api/playlists.ts";
+  import { playlists } from "#lib/stores/playlists.svelte.ts";
+  import { trackDrag } from "#lib/stores/trackDrag.svelte.ts";
 
   import { library } from "#lib/stores/library.svelte.ts";
   import { player } from "#lib/stores/player.svelte.ts";
@@ -23,6 +27,12 @@
   });
   // The dot is lime only while Onda is live on the folders: scanning or watching.
   const live = $derived(library.scanning || watching > 0);
+
+  let newOpen = $state(false);
+  async function create(name: string) {
+    const created = await createPlaylist(name);
+    await goto(`/playlist/${created.id}`);
+  }
 </script>
 
 <aside class="sidebar">
@@ -52,18 +62,28 @@
   <section class="playlists" aria-labelledby="playlists-label">
     <header>
       <h2 id="playlists-label" class="section-label">Playlists</h2>
-      <button type="button" class="new-playlist" aria-label="New playlist">
+      <button type="button" class="new-playlist" aria-label="New playlist" onclick={() => (newOpen = true)}>
         <span class="new-playlist__box"><Icon name="plus" size={20} /></span>
       </button>
     </header>
     <ul class="nav">
-      {#each playlists as playlist (playlist.id)}
+      {#each playlists.list as playlist (playlist.id)}
         {@const href = `/playlist/${playlist.id}`}
         <li>
-          <a class="onda-nav-item playlist" class:is-active={path === href} aria-current={path === href ? "page" : undefined} {href}>
-            <span class="onda-unslant">{playlist.name}<span class="onda-count">{playlist.count}</span></span>
+          <!-- Also a drop target: tracks dragged here are added to the playlist. -->
+          <a
+            class="onda-nav-item playlist"
+            class:is-active={path === href}
+            class:is-drop={trackDrag.active?.target === playlist.id}
+            aria-current={path === href ? "page" : undefined}
+            data-drop-playlist={playlist.id}
+            {href}
+          >
+            <span class="onda-unslant">{playlist.name}<span class="onda-count">{playlist.trackCount}</span></span>
           </a>
         </li>
+      {:else}
+        <li class="empty">No playlists yet</li>
       {/each}
     </ul>
   </section>
@@ -75,6 +95,8 @@
     </a>
   </footer>
 </aside>
+
+<NameDialog bind:open={newOpen} title="New playlist" confirm="Create" onconfirm={create} />
 
 <style>
   .sidebar {
@@ -129,6 +151,17 @@
   }
   .playlist.is-active {
     font-weight: 700;
+  }
+  /* A playlist under dragged tracks: outlined, so it reads even when active. */
+  .playlist.is-drop {
+    border-color: var(--accent);
+    border-style: dashed;
+    background: var(--surface-2);
+  }
+  .empty {
+    padding: 10px 14px;
+    font: 400 13px/18px var(--font-ui);
+    color: var(--text-muted);
   }
 
   /* Only the playlist list scrolls, so the folder status and Settings stay visible. */
