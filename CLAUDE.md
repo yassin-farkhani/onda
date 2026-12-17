@@ -95,19 +95,16 @@ Yassin is the only author and contributor of this repo. Every commit must show h
 - No AI attribution in commits, tags or PRs: no `Co-Authored-By: Claude …` trailer, no "Generated with Claude Code" line. `.claude/settings.json` turns attribution off (`"attribution": {"commit": "", "pr": ""}`), and the `commit-msg` hook in `.githooks/` strips those lines as a safety net. Keep both, and never commit with `--no-verify`.
 - Before the first commit, check that `git config core.hooksPath` is `.githooks`, and that `user.name` and `user.email` are set. If they are not, stop and ask.
 
-AI assistance is disclosed in the README instead (next section).
+AI assistance is mentioned in the README instead (next section).
 
 ## README
 
-The README must keep an **"AI assistance"** section, visible from the top (link it from a short line under the title). Keep this content, updating it as the project grows:
+Mention AI assistance in exactly two places, and nowhere else in the README:
 
-> Onda is designed and directed by Yassin Farkhani Erroussi, and built with the help of AI.
->
-> - **Visual design**: the cel-shaded visual identity, the design system (colours, type, components) and the mockups of every screen were created with Claude (Anthropic) in claude.ai, through iteration and review by Yassin.
-> - **Code**: written with the assistance of Claude Code. Every change is reviewed, tested and committed by Yassin.
-> - **Decisions**: architecture, scope, features and trade-offs are Yassin's; see `docs/decisions.md`.
+1. The badge under the title: `![Built with AI assistance](https://img.shields.io/badge/built%20with-AI%20assistance-c2ec3a?labelColor=0f1f1b)`.
+2. A short "AI assistance" section near the end, kept to this text:
 
-Add a badge next to the title: `![Built with AI assistance](https://img.shields.io/badge/built%20with-AI%20assistance-c2ec3a?labelColor=0f1f1b)`.
+> The visual design and logo were made with AI tools, mainly Claude, and the code is written with Claude Code. Design direction, decisions and the review of every change are by Yassin Farkhani Erroussi.
 
 ## Hard rules
 
