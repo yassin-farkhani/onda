@@ -25,7 +25,7 @@
     </div>
     <button
       type="button"
-      class="onda-btn onda-btn--icon"
+      class="onda-btn onda-btn--icon like"
       aria-label="Like"
       aria-pressed={liked}
       onclick={() => (liked = !liked)}
@@ -116,6 +116,11 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* A liked track shows a solid heart, not only a recoloured outline. */
+  .like[aria-pressed="true"] :global(path) {
+    fill: currentColor;
   }
 
   .transport {

@@ -66,7 +66,7 @@ Album covers are shown cel-shaded so the library looks unified:
 
 ## Iconography
 
-Own 24px icons drawn with a 2.4px stroke, square caps and mitred joins, in `currentColor`. Filled shapes only for transport (play, pause, previous, next). Icon-only buttons are 44×44 with an `aria-label`.
+Own 24px icons drawn with a 2.4px stroke, square caps and mitred joins, in `currentColor`. Filled shapes only for transport (play, pause, previous, next), plus the like heart, which fills in `accent` once a track is liked. Icon-only buttons are 44×44 with an `aria-label`.
 
 ## Motion
 
