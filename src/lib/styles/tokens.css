@@ -1,0 +1,109 @@
+/* Onda — generated from design/tokens.json. Edit the JSON, not this file. */
+
+:root, [data-theme="dark"] {
+  --bg: #0f1f1b;
+  --surface: #1a302a;
+  --surface-2: #24423a;
+  --ink: #000000;
+  --shade: #16705c;
+  --text: #e8efcf;
+  --text-muted: #9db1a5;
+  --accent: #c2ec3a;
+  --on-accent: #06110f;
+  --lime: #c2ec3a;
+  --on-lime: #06110f;
+  --title-pop: #1c8a72;
+  --sticker: #f3e54a;
+  --danger: #ff6b57;
+  --focus: #f3e54a;
+  --dot: rgba(232, 239, 207, 0.08);
+  --art-1: #1c8a72;
+  --art-2: #c2ec3a;
+  --art-3: #f3e54a;
+  --art-4: #ef8a4e;
+  --art-5: #06110f;
+  --art-6: #e8efcf;
+  --label-1: #c2ec3a;
+  --label-2: #f3e54a;
+  --label-3: #ef8a4e;
+  --label-4: #2aae90;
+  --label-5: #e8efcf;
+  --label-6: #ff7a66;
+  --label-7: #b9a6ff;
+  --vinyl: #0b100f;
+  --vinyl-groove: #18211f;
+  --vinyl-rim: #3a4a45;
+  --vinyl-ink: #06110f;
+  --arm-metal: #c9d3c3;
+  --shadow-1: 3px 3px 0 #16705c;
+  --shadow-2: 5px 5px 0 #16705c;
+  --shadow-3: 8px 8px 0 #16705c;
+}
+
+[data-theme="light"] {
+  --bg: #dce4a6;
+  --surface: #f2f5d6;
+  --surface-2: #e6ecbd;
+  --ink: #0f1f1b;
+  --shade: #0f1f1b;
+  --text: #0f1f1b;
+  --text-muted: #3a4c44;
+  --accent: #0e7360;
+  --on-accent: #f2f5d6;
+  --lime: #b4e02b;
+  --on-lime: #0f1f1b;
+  --title-pop: #b4e02b;
+  --sticker: #f1e23c;
+  --danger: #b8321f;
+  --focus: #0f1f1b;
+  --dot: rgba(15, 31, 27, 0.16);
+  --art-1: #1a9a7e;
+  --art-2: #b4e02b;
+  --art-3: #f1e23c;
+  --art-4: #e2743a;
+  --art-5: #0f1f1b;
+  --art-6: #f2f5d6;
+  --shadow-1: 3px 3px 0 #0f1f1b;
+  --shadow-2: 5px 5px 0 #0f1f1b;
+  --shadow-3: 8px 8px 0 #0f1f1b;
+}
+
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --radius-0: 0px;
+  --radius-1: 3px;
+  --radius-2: 6px;
+  --stroke-1: 2px;
+  --stroke-2: 3px;
+  --slant: -6deg;
+  --slant-loud: -10deg;
+  --font-display: Archivo, "Arial Narrow", sans-serif;
+  --font-ui: "Space Grotesk", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, monospace;
+}
+
+.type-display-xl { font-family: var(--font-display); font-size: 72px; line-height: 0.9; font-weight: 900; }
+
+.type-display-lg { font-family: var(--font-display); font-size: 44px; line-height: 0.95; font-weight: 900; }
+
+.type-wordmark { font-family: var(--font-display); font-size: 22px; line-height: 1; font-weight: 900; }
+
+.type-label-caps { font-family: var(--font-display); font-size: 13px; line-height: 16px; font-weight: 800; letter-spacing: 0.14em; }
+
+.type-title { font-family: var(--font-ui); font-size: 15px; line-height: 20px; font-weight: 700; }
+
+.type-body { font-family: var(--font-ui); font-size: 15px; line-height: 22px; font-weight: 500; }
+
+.type-label { font-family: var(--font-ui); font-size: 14px; line-height: 18px; font-weight: 600; }
+
+.type-secondary { font-family: var(--font-ui); font-size: 13px; line-height: 18px; font-weight: 400; }
+
+.type-meta { font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-weight: 400; }
+
+.type-time { font-family: var(--font-mono); font-size: 12px; line-height: 16px; font-weight: 400; }
