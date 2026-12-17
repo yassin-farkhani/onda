@@ -46,15 +46,17 @@
   <main class="main onda-halftone">
     <!-- The top row doubles as the title bar: its empty space drags the window
          (only direct clicks on elements marked data-tauri-drag-region). -->
-    <div class="topbar" class:bare={firstRun} data-tauri-drag-region>
-      {#if !firstRun}
+    {#if !firstRun}
+      <div class="topbar" data-tauri-drag-region>
         <div class="search"><SearchField /></div>
         {#if topbar.actions}
           <div class="actions" data-tauri-drag-region>{@render topbar.actions()}</div>
         {/if}
-      {/if}
-      <WindowControls />
-    </div>
+      </div>
+    {/if}
+    <!-- Flush with the window corner, like native controls, so a flick of the
+         pointer to the top-right corner lands on Close. -->
+    <div class="window-corner"><WindowControls /></div>
     <div class="content" bind:this={content}>
       {@render children()}
     </div>
@@ -95,16 +97,8 @@
     display: flex;
     align-items: center;
     gap: var(--space-5);
-    padding: var(--space-6) var(--space-6) var(--space-6) 40px;
-  }
-  /* First run has no search row: the controls float in the top corner instead
-     of pushing the welcome screen down. */
-  .topbar.bare {
-    position: absolute;
-    top: 0;
-    right: 0;
-    z-index: 1;
-    padding-left: var(--space-6);
+    /* The right padding keeps the screen actions clear of the window controls. */
+    padding: var(--space-6) calc(var(--window-controls-width) + var(--space-4)) var(--space-6) 40px;
   }
   .search {
     flex: 1;
@@ -116,11 +110,11 @@
     gap: var(--space-4);
     margin-left: auto;
   }
-  .topbar :global(.window-controls) {
-    margin-left: auto;
-  }
-  .actions + :global(.window-controls) {
-    margin-left: 0;
+  .window-corner {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 2;
   }
   .content {
     flex: 1;
@@ -129,7 +123,8 @@
     padding: 0 var(--space-6) var(--space-7) 40px;
     container: main / inline-size;
   }
-  .topbar.bare + .content {
+  /* First run has no search row. */
+  .main > .window-corner:first-child + .content {
     padding-top: var(--space-6);
   }
 </style>

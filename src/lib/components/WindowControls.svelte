@@ -51,7 +51,8 @@
     background: transparent;
     color: var(--text);
     border: 0;
-    border-radius: var(--radius-1);
+    /* Square, so the hover fills right into the window corner. */
+    border-radius: 0;
     cursor: pointer;
   }
   .control:hover {
