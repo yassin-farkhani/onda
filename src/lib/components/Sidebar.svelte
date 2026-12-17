@@ -10,14 +10,17 @@
 
   const path = $derived(page.url.pathname);
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  // "Watching N folders" arrives with the folder watcher (step 5).
+  const watching = $derived(library.watch.folders.length);
   const status = $derived.by(() => {
     if (library.scanning) {
       // Folders are scanned one at a time; queued ones show as "Queued" on the first-run screen.
       return `Scanning ${plural(1, "folder")}`;
     }
+    if (watching > 0) return `Watching ${plural(watching, "folder")}`;
     return library.folders.length === 0 ? "No folders" : plural(library.folders.length, "folder");
   });
+  // The dot is lime only while Onda is live on the folders: scanning or watching.
+  const live = $derived(library.scanning || watching > 0);
 </script>
 
 <aside class="sidebar">
@@ -61,7 +64,7 @@
   </section>
 
   <footer>
-    <p class="onda-status" class:is-off={library.folders.length === 0} aria-live="polite">{status}</p>
+    <p class="onda-status" class:is-off={!live} aria-live="polite">{status}</p>
     <a class="onda-nav-item" class:is-active={path === "/settings"} aria-current={path === "/settings" ? "page" : undefined} href="/settings">
       <span class="onda-unslant"><Icon name="settings" />Settings</span>
     </a>

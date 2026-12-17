@@ -341,6 +341,31 @@ pub fn track_stamps(conn: &Connection, folder_id: i64) -> Result<Vec<TrackStamp>
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Stamps of a folder's tracks at `path` or anywhere below it.
+pub fn track_stamps_under(
+    conn: &Connection,
+    folder_id: i64,
+    path: &str,
+) -> Result<Vec<TrackStamp>> {
+    let base = path.trim_end_matches(['\\', '/']);
+    let prefix = format!("{base}{}", std::path::MAIN_SEPARATOR);
+    // substr instead of LIKE, so `%` and `_` in folder names need no escaping.
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, path, size, mtime FROM tracks
+         WHERE folder_id = ?1 AND (path = ?2 OR substr(path, 1, length(?3)) = ?3)
+         ORDER BY path",
+    )?;
+    let rows = stmt.query_map(params![folder_id, base, prefix], |r| {
+        Ok(TrackStamp {
+            id: r.get(0)?,
+            path: r.get(1)?,
+            size: r.get::<_, i64>(2)? as u64,
+            mtime: r.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Deletes tracks by path. Returns how many were removed. Call [`prune_orphans`] afterwards.
 pub fn delete_tracks(conn: &Connection, paths: &[&str]) -> Result<usize> {
     let mut stmt = conn.prepare_cached("DELETE FROM tracks WHERE path = ?1")?;
@@ -554,6 +579,40 @@ pub(crate) mod tests {
             size: 25_000_000,
             mtime: 1_700_000_000,
         }
+    }
+
+    #[test]
+    fn track_stamps_under_matches_whole_path_components() {
+        let conn = open_in_memory().unwrap();
+        let f = add_folder(&conn, r"D:\Music").unwrap();
+        for path in [
+            r"D:\Music\A\01.flac",
+            r"D:\Music\A\B\02.flac",
+            r"D:\Music\A 2\03.flac",
+            r"D:\Music\100%_A\04.flac",
+        ] {
+            upsert_track(&conn, &sample(f.id, path, "T", "Album", "Artist")).unwrap();
+        }
+        let paths = |p: &str| -> Vec<String> {
+            track_stamps_under(&conn, f.id, p)
+                .unwrap()
+                .into_iter()
+                .map(|s| s.path)
+                .collect()
+        };
+        assert_eq!(
+            paths(r"D:\Music\A"),
+            [r"D:\Music\A\01.flac", r"D:\Music\A\B\02.flac"]
+        );
+        assert_eq!(paths(r"D:\Music\A\"), paths(r"D:\Music\A"));
+        assert_eq!(paths(r"D:\Music\A\01.flac"), [r"D:\Music\A\01.flac"]);
+        assert_eq!(paths(r"D:\Music\100%_A"), [r"D:\Music\100%_A\04.flac"]);
+        assert!(paths(r"D:\Music\A\01").is_empty());
+        assert!(
+            track_stamps_under(&conn, f.id + 1, r"D:\Music\A")
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

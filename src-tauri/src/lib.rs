@@ -41,17 +41,22 @@ pub fn run() {
             std::fs::create_dir_all(&paths.covers)?;
 
             let conn = db::open(&paths.db)?;
+            let folders = db::library::list_folders(&conn)?;
+            let watch = db::settings::get_or(&conn, library::watcher::SETTING_WATCH, true)?;
+
             // Catch up with changes made while Onda was closed.
-            let folder_ids: Vec<i64> = db::library::list_folders(&conn)?
-                .into_iter()
-                .map(|f| f.id)
-                .collect();
+            let folder_ids: Vec<i64> = folders.iter().map(|f| f.id).collect();
             let scanner = library::scanner::Scanner::new(paths.db.clone(), paths.covers.clone());
             scanner.enqueue(app.handle(), &folder_ids);
+            app.manage(scanner);
+
+            // After the scanner is managed: the watcher hands its changes to it.
+            let watcher = library::watcher::FolderWatcher::new(app.handle().clone());
+            watcher.sync(&folders, watch);
+            app.manage(watcher);
 
             app.manage(db::Db::new(conn));
             app.manage(paths);
-            app.manage(scanner);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -62,6 +67,7 @@ pub fn run() {
             commands::library::rescan,
             commands::library::scan_status,
             commands::library::library_stats,
+            commands::library::watch_status,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

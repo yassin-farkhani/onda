@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter};
 
 use super::{covers, tags};
 use crate::db::{self, library, settings};
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 pub const EVENT_PROGRESS: &str = "library://scan-progress";
 pub const EVENT_CHANGED: &str = "library://changed";
@@ -81,10 +81,29 @@ pub struct ScanReport {
 
 // --- Pure parts ---------------------------------------------------------------
 
+/// What a walk found under one or more paths.
+#[derive(Debug, Default)]
+pub struct Listing {
+    pub files: Vec<FoundFile>,
+    pub skipped: Vec<Skipped>,
+    /// Folders that could not be opened. Their stored tracks are kept, not removed.
+    pub unreadable: Vec<PathBuf>,
+}
+
 /// Lists FLAC and MP3 files under `root`. Symlinks are not followed, so loops are impossible.
-pub fn walk(root: &Path) -> (Vec<FoundFile>, Vec<Skipped>) {
-    let mut files = Vec::new();
-    let mut skipped = Vec::new();
+pub fn walk(root: &Path) -> Listing {
+    let mut listing = Listing::default();
+    walk_into(root, &mut listing);
+    listing.files.sort_by(|a, b| a.path.cmp(&b.path));
+    listing
+}
+
+fn walk_into(root: &Path, listing: &mut Listing) {
+    let Listing {
+        files,
+        skipped,
+        unreadable,
+    } = listing;
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let entries = match fs::read_dir(&dir) {
@@ -94,6 +113,7 @@ pub fn walk(root: &Path) -> (Vec<FoundFile>, Vec<Skipped>) {
                     path: dir.display().to_string(),
                     reason: format!("cannot open folder: {e}"),
                 });
+                unreadable.push(dir);
                 continue;
             }
         };
@@ -115,8 +135,41 @@ pub fn walk(root: &Path) -> (Vec<FoundFile>, Vec<Skipped>) {
             }
         }
     }
-    files.sort_by(|a, b| a.path.cmp(&b.path));
-    (files, skipped)
+}
+
+/// Lists the audio files at the given paths, which may be folders, files or
+/// paths that no longer exist. Paths inside another listed path are skipped.
+pub fn walk_paths(paths: &[PathBuf]) -> Listing {
+    let mut listing = Listing::default();
+    for path in outermost(paths) {
+        if path.is_dir() {
+            walk_into(path, &mut listing);
+        } else if path.is_file() && tags::format_from_path(path).is_some() {
+            match found_file(path) {
+                Ok(f) => listing.files.push(f),
+                Err(reason) => listing.skipped.push(Skipped {
+                    path: path.display().to_string(),
+                    reason,
+                }),
+            }
+        }
+    }
+    listing.files.sort_by(|a, b| a.path.cmp(&b.path));
+    listing
+}
+
+/// The paths not inside another one of `paths`, without duplicates.
+pub fn outermost(paths: &[PathBuf]) -> Vec<&Path> {
+    let mut sorted: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
+    // Sorting by component count puts parents before their children.
+    sorted.sort_by_key(|p| p.components().count());
+    let mut kept: Vec<&Path> = Vec::new();
+    for p in sorted {
+        if !kept.iter().any(|k| p.starts_with(k)) {
+            kept.push(p);
+        }
+    }
+    kept
 }
 
 fn found_file(path: &Path) -> std::result::Result<FoundFile, String> {
@@ -178,13 +231,20 @@ pub fn diff<'a>(stored: &'a [library::TrackStamp], found: &'a [FoundFile]) -> Di
 
 // --- Scanning one folder ------------------------------------------------------
 
-/// Brings one folder up to date. `progress` is called as work advances.
+/// Brings one folder up to date: all of it when `scope` is `None`, or only the
+/// given paths inside it (from the watcher). `progress` is called as work advances.
 pub fn scan_folder(
     conn: &mut Connection,
     folder: &library::Folder,
+    scope: Option<&[PathBuf]>,
     cover_dir: &Path,
     progress: &mut dyn FnMut(&ScanProgress),
 ) -> Result<ScanReport> {
+    // A missing root usually means an unplugged drive, not deleted music: keep its tracks.
+    if !Path::new(&folder.path).is_dir() {
+        return Err(Error::Invalid(format!("{} is not available", folder.path)));
+    }
+
     let mut state = ScanProgress {
         folder_id: folder.id,
         path: folder.path.clone(),
@@ -196,9 +256,29 @@ pub fn scan_folder(
     };
     progress(&state);
 
-    let (found, mut skipped) = walk(Path::new(&folder.path));
-    let stored = library::track_stamps(conn, folder.id)?;
-    let diff = diff(&stored, &found);
+    let (listing, stored) = match scope {
+        None => (
+            walk(Path::new(&folder.path)),
+            library::track_stamps(conn, folder.id)?,
+        ),
+        Some(paths) => {
+            let mut stored = Vec::new();
+            for path in outermost(paths) {
+                if let Some(path) = path.to_str() {
+                    stored.extend(library::track_stamps_under(conn, folder.id, path)?);
+                }
+            }
+            (walk_paths(paths), stored)
+        }
+    };
+    let Listing {
+        files: found,
+        mut skipped,
+        unreadable,
+    } = listing;
+    let mut diff = diff(&stored, &found);
+    diff.removed
+        .retain(|p| !unreadable.iter().any(|dir| Path::new(p).starts_with(dir)));
 
     state.phase = Phase::Reading;
     state.total = diff.to_read.len() as u32;
@@ -343,12 +423,70 @@ pub fn clean_cover_cache(conn: &Connection, cover_dir: &Path) -> Result<usize> {
 
 // --- Background queue -------------------------------------------------------------
 
+/// A queued scan: the whole folder, or only some paths inside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Job {
+    folder_id: i64,
+    /// `None` scans the whole folder.
+    scope: Option<Vec<PathBuf>>,
+}
+
 #[derive(Default)]
 struct QueueState {
-    queue: VecDeque<i64>,
+    queue: VecDeque<Job>,
     running: bool,
     current: Option<ScanProgress>,
     skipped: HashMap<i64, Vec<Skipped>>,
+}
+
+impl QueueState {
+    /// Queues a full scan. A folder being scanned right now is not queued again.
+    fn push_full(&mut self, folder_id: i64) {
+        let running_now = self
+            .current
+            .as_ref()
+            .is_some_and(|c| c.folder_id == folder_id);
+        if let Some(job) = self.queue.iter_mut().find(|j| j.folder_id == folder_id) {
+            job.scope = None;
+        } else if !running_now {
+            self.queue.push_back(Job {
+                folder_id,
+                scope: None,
+            });
+        }
+    }
+
+    /// Queues a scan of some paths, merged into a job already waiting for the
+    /// folder. Always queued, even while the folder is being scanned, because
+    /// the change may have happened after that scan listed the files.
+    fn push_paths(&mut self, folder_id: i64, paths: Vec<PathBuf>) {
+        if let Some(job) = self.queue.iter_mut().find(|j| j.folder_id == folder_id) {
+            if let Some(scope) = &mut job.scope {
+                for p in paths {
+                    if !scope.contains(&p) {
+                        scope.push(p);
+                    }
+                }
+            }
+        } else {
+            self.queue.push_back(Job {
+                folder_id,
+                scope: Some(paths),
+            });
+        }
+    }
+
+    /// Records the files a scan skipped. A scoped scan only replaces entries inside its scope.
+    fn record_skipped(&mut self, folder_id: i64, scope: Option<&[PathBuf]>, new: Vec<Skipped>) {
+        let entry = self.skipped.entry(folder_id).or_default();
+        match scope {
+            None => *entry = new,
+            Some(scope) => {
+                entry.retain(|s| !scope.iter().any(|p| Path::new(&s.path).starts_with(p)));
+                entry.extend(new);
+            }
+        }
+    }
 }
 
 /// Runs scans one folder at a time on a background thread.
@@ -369,9 +507,15 @@ impl Scanner {
 
     pub fn status(&self) -> ScanStatus {
         let s = lock(&self.state);
+        let mut queued: Vec<i64> = Vec::new();
+        for job in &s.queue {
+            if !queued.contains(&job.folder_id) {
+                queued.push(job.folder_id);
+            }
+        }
         ScanStatus {
             current: s.current.clone(),
-            queued: s.queue.iter().copied().collect(),
+            queued,
             skipped: s.skipped.values().flatten().cloned().collect(),
         }
     }
@@ -380,37 +524,43 @@ impl Scanner {
     pub fn forget(&self, folder_id: i64) {
         let mut s = lock(&self.state);
         s.skipped.remove(&folder_id);
-        s.queue.retain(|&id| id != folder_id);
+        s.queue.retain(|j| j.folder_id != folder_id);
     }
 
-    /// Queues folders for scanning and starts the worker if it is idle.
+    /// Queues full scans of folders and starts the worker if it is idle.
     pub fn enqueue(&self, app: &AppHandle, folder_ids: &[i64]) {
-        let start = {
-            let mut s = lock(&self.state);
-            for &id in folder_ids {
-                let running_now = s.current.as_ref().is_some_and(|c| c.folder_id == id);
-                if !running_now && !s.queue.contains(&id) {
-                    s.queue.push_back(id);
-                }
-            }
-            let start = !s.running && !s.queue.is_empty();
-            if start {
-                s.running = true;
-            }
-            start
+        let mut s = lock(&self.state);
+        for &id in folder_ids {
+            s.push_full(id);
+        }
+        self.start_if_idle(app, s);
+    }
+
+    /// Queues a scan of changed paths inside one folder.
+    pub fn enqueue_paths(&self, app: &AppHandle, folder_id: i64, paths: Vec<PathBuf>) {
+        let mut s = lock(&self.state);
+        s.push_paths(folder_id, paths);
+        self.start_if_idle(app, s);
+    }
+
+    fn start_if_idle(&self, app: &AppHandle, mut s: std::sync::MutexGuard<'_, QueueState>) {
+        if s.running || s.queue.is_empty() {
+            return;
+        }
+        s.running = true;
+        drop(s);
+        let worker = Worker {
+            app: app.clone(),
+            db_path: self.db_path.clone(),
+            cover_dir: self.cover_dir.clone(),
+            state: self.state.clone(),
         };
-        if start {
-            let worker = Worker {
-                app: app.clone(),
-                db_path: self.db_path.clone(),
-                cover_dir: self.cover_dir.clone(),
-                state: self.state.clone(),
-            };
-            std::thread::Builder::new()
-                .name("onda-scanner".into())
-                .spawn(move || worker.run())
-                .map_err(|e| eprintln!("could not start the scanner: {e}"))
-                .ok();
+        let spawned = std::thread::Builder::new()
+            .name("onda-scanner".into())
+            .spawn(move || worker.run());
+        if let Err(e) = spawned {
+            eprintln!("could not start the scanner: {e}");
+            lock(&self.state).running = false;
         }
     }
 }
@@ -442,7 +592,7 @@ impl Worker {
             let next = {
                 let mut s = lock(&self.state);
                 match s.queue.pop_front() {
-                    Some(id) => id,
+                    Some(job) => job,
                     None => {
                         // Decided under the lock, so a concurrent enqueue either sees
                         // `running == false` and starts a worker, or is picked up here.
@@ -457,9 +607,9 @@ impl Worker {
         }
     }
 
-    fn scan_one(&self, conn: &mut Connection, folder_id: i64) {
+    fn scan_one(&self, conn: &mut Connection, job: Job) {
         let folder = match library::list_folders(conn) {
-            Ok(folders) => folders.into_iter().find(|f| f.id == folder_id),
+            Ok(folders) => folders.into_iter().find(|f| f.id == job.folder_id),
             Err(e) => {
                 eprintln!("scanner: {e}");
                 None
@@ -476,19 +626,23 @@ impl Worker {
                 let _ = self.app.emit(EVENT_PROGRESS, p);
             }
         };
-        match scan_folder(conn, &folder, &self.cover_dir, &mut on_progress) {
-            Ok(report) => {
-                lock(&self.state).skipped.insert(folder_id, report.skipped);
-            }
+        let scope = job.scope.as_deref();
+        let skipped = match scan_folder(conn, &folder, scope, &self.cover_dir, &mut on_progress) {
+            Ok(report) => report.skipped,
             Err(e) => {
                 eprintln!("scan of {} failed: {e}", folder.path);
-                lock(&self.state).skipped.insert(
-                    folder_id,
-                    vec![Skipped {
-                        path: folder.path.clone(),
-                        reason: format!("scan failed: {e}"),
-                    }],
-                );
+                vec![Skipped {
+                    path: folder.path.clone(),
+                    reason: format!("scan failed: {e}"),
+                }]
+            }
+        };
+        {
+            let mut s = lock(&self.state);
+            s.record_skipped(job.folder_id, scope, skipped);
+            // A failed scan never reaches Done; clear it so the UI does not show it as running.
+            if s.current.as_ref().is_some_and(|c| c.phase != Phase::Done) {
+                s.current = None;
             }
         }
         let _ = clean_cover_cache(conn, &self.cover_dir);
@@ -551,7 +705,7 @@ mod tests {
         write(&root.join("loose.MP3"), &Meta::default());
         fs::write(album.join("cover.jpg"), b"x").unwrap();
         fs::write(album.join("notes.txt"), b"x").unwrap();
-        let (files, skipped) = walk(&root);
+        let Listing { files, skipped, .. } = walk(&root);
         let names: Vec<_> = files
             .iter()
             .map(|f| {
@@ -593,8 +747,10 @@ mod tests {
         let mut conn = db::open_in_memory().unwrap();
         let folder = library::add_folder(&conn, music.to_str().unwrap()).unwrap();
         let mut events = Vec::new();
-        let report =
-            scan_folder(&mut conn, &folder, &cache, &mut |p| events.push(p.clone())).unwrap();
+        let report = scan_folder(&mut conn, &folder, None, &cache, &mut |p| {
+            events.push(p.clone())
+        })
+        .unwrap();
 
         assert_eq!((report.added, report.updated, report.removed), (3, 0, 0));
         assert_eq!(report.skipped.len(), 1);
@@ -614,7 +770,7 @@ mod tests {
         assert!(covers::thumbnail_path(&cache, &hash, 300).exists());
 
         // Unchanged files are not read again.
-        let again = scan_folder(&mut conn, &folder, &cache, &mut |_| {}).unwrap();
+        let again = scan_folder(&mut conn, &folder, None, &cache, &mut |_| {}).unwrap();
         assert_eq!((again.added, again.updated, again.removed), (0, 0, 0));
 
         // A retagged file is updated, a deleted one removed.
@@ -624,14 +780,14 @@ mod tests {
             &meta("Underpass Choir (2024 mix)", 1),
         );
         fs::remove_file(album.join("02.mp3")).unwrap();
-        let third = scan_folder(&mut conn, &folder, &cache, &mut |_| {}).unwrap();
+        let third = scan_folder(&mut conn, &folder, None, &cache, &mut |_| {}).unwrap();
         assert_eq!((third.added, third.updated, third.removed), (0, 1, 1));
         let tracks = library::album_tracks(&conn, albums[0].id).unwrap();
         assert_eq!(tracks[0].title, "Underpass Choir (2024 mix)");
 
         // Removing everything empties the library and the cover cache.
         fs::remove_dir_all(&album).unwrap();
-        let last = scan_folder(&mut conn, &folder, &cache, &mut |_| {}).unwrap();
+        let last = scan_folder(&mut conn, &folder, None, &cache, &mut |_| {}).unwrap();
         assert_eq!(last.removed, 2);
         assert!(
             library::list_albums(&conn, library::AlbumSort::Title)
@@ -640,5 +796,142 @@ mod tests {
         );
         assert_eq!(clean_cover_cache(&conn, &cache).unwrap(), 2);
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn outermost_drops_nested_and_duplicate_paths() {
+        let paths: Vec<PathBuf> = [
+            r"D:\M\A\B",
+            r"D:\M\A",
+            r"D:\M\A 2",
+            r"D:\M\A",
+            r"D:\M\A\x.flac",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        let kept = outermost(&paths);
+        assert_eq!(kept, [Path::new(r"D:\M\A"), Path::new(r"D:\M\A 2")]);
+    }
+
+    #[test]
+    fn scoped_scans_touch_only_their_paths() {
+        let root = temp_dir("scoped");
+        let cache = root.join("cache");
+        let music = root.join("music");
+        let a = music.join("A");
+        let b = music.join("B");
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        let meta = |album| Meta {
+            title: Some("Song"),
+            artist: Some("Artist"),
+            album: Some(album),
+            track: Some(1),
+            ..Meta::default()
+        };
+        write(&a.join("01.flac"), &meta("A"));
+        write(&b.join("01.flac"), &meta("B"));
+
+        let mut conn = db::open_in_memory().unwrap();
+        let folder = library::add_folder(&conn, music.to_str().unwrap()).unwrap();
+        let first = scan_folder(&mut conn, &folder, None, &cache, &mut |_| {}).unwrap();
+        assert_eq!(first.added, 2);
+
+        // A new file is added by a scope that names only it.
+        write(&a.join("02.flac"), &meta("A"));
+        let scope = [a.join("02.flac")];
+        let r = scan_folder(&mut conn, &folder, Some(&scope), &cache, &mut |_| {}).unwrap();
+        assert_eq!((r.added, r.updated, r.removed), (1, 0, 0));
+
+        // Deleting B outside the scope leaves its tracks alone...
+        fs::remove_dir_all(&b).unwrap();
+        let scope = [a.clone()];
+        let r = scan_folder(&mut conn, &folder, Some(&scope), &cache, &mut |_| {}).unwrap();
+        assert_eq!((r.added, r.updated, r.removed), (0, 0, 0));
+        // ...until the watcher reports the deleted folder itself.
+        let scope = [b.clone()];
+        let r = scan_folder(&mut conn, &folder, Some(&scope), &cache, &mut |_| {}).unwrap();
+        assert_eq!(r.removed, 1);
+
+        // A renamed folder arrives as its old and new paths.
+        let renamed = music.join("A (2024)");
+        fs::rename(&a, &renamed).unwrap();
+        let scope = [a.clone(), renamed.clone()];
+        let r = scan_folder(&mut conn, &folder, Some(&scope), &cache, &mut |_| {}).unwrap();
+        assert_eq!((r.added, r.removed), (2, 2));
+        let stamps = library::track_stamps(&conn, folder.id).unwrap();
+        assert!(
+            stamps
+                .iter()
+                .all(|s| Path::new(&s.path).starts_with(&renamed))
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn missing_folder_keeps_its_tracks() {
+        let root = temp_dir("missing");
+        let music = root.join("music");
+        fs::create_dir_all(&music).unwrap();
+        write(&music.join("01.flac"), &Meta::default());
+        let mut conn = db::open_in_memory().unwrap();
+        let folder = library::add_folder(&conn, music.to_str().unwrap()).unwrap();
+        scan_folder(&mut conn, &folder, None, &root, &mut |_| {}).unwrap();
+
+        // Like an unplugged drive.
+        fs::remove_dir_all(&music).unwrap();
+        assert!(scan_folder(&mut conn, &folder, None, &root, &mut |_| {}).is_err());
+        assert_eq!(library::track_stamps(&conn, folder.id).unwrap().len(), 1);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn queue_merges_jobs_per_folder() {
+        let p = |s: &str| PathBuf::from(s);
+        let mut q = QueueState::default();
+        q.push_paths(1, vec![p("a")]);
+        q.push_paths(1, vec![p("b"), p("a")]);
+        q.push_paths(2, vec![p("c")]);
+        assert_eq!(q.queue.len(), 2);
+        assert_eq!(q.queue[0].scope, Some(vec![p("a"), p("b")]));
+
+        // A full scan absorbs pending paths, and later paths add nothing to it.
+        q.push_full(1);
+        q.push_paths(1, vec![p("d")]);
+        assert_eq!(q.queue[0].scope, None);
+
+        // While folder 3 is being scanned, a full rescan is not queued but changes are.
+        q.current = Some(ScanProgress {
+            folder_id: 3,
+            path: "x".into(),
+            phase: Phase::Reading,
+            processed: 0,
+            total: 1,
+            albums_found: 0,
+            skipped: 0,
+        });
+        q.push_full(3);
+        assert_eq!(q.queue.len(), 2);
+        q.push_paths(3, vec![p("e")]);
+        assert_eq!(q.queue.len(), 3);
+    }
+
+    #[test]
+    fn scoped_scans_replace_only_their_skipped_files() {
+        let skip = |path: &str| Skipped {
+            path: path.into(),
+            reason: "bad".into(),
+        };
+        let mut q = QueueState::default();
+        q.record_skipped(
+            1,
+            None,
+            vec![skip(r"D:\M\A\1.flac"), skip(r"D:\M\B\1.flac")],
+        );
+        let scope = [PathBuf::from(r"D:\M\A")];
+        q.record_skipped(1, Some(&scope), vec![skip(r"D:\M\A\2.flac")]);
+        let paths: Vec<_> = q.skipped[&1].iter().map(|s| s.path.as_str()).collect();
+        assert_eq!(paths, [r"D:\M\B\1.flac", r"D:\M\A\2.flac"]);
     }
 }

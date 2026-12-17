@@ -8,6 +8,7 @@ class LibraryStore {
   folders = $state<api.FolderSummary[]>([]);
   stats = $state<api.LibraryStats>({ albums: 0, tracks: 0, bytes: 0 });
   scan = $state<api.ScanStatus>({ current: null, queued: [], skipped: [] });
+  watch = $state<api.WatchStatus>({ enabled: false, folders: [] });
   error = $state<string | null>(null);
 
   /** True while a folder is being scanned or waits in the queue. */
@@ -32,14 +33,16 @@ class LibraryStore {
 
   async refresh(): Promise<void> {
     try {
-      const [folders, stats, scan] = await Promise.all([
+      const [folders, stats, scan, watch] = await Promise.all([
         api.listFolders(),
         api.libraryStats(),
         api.scanStatus(),
+        api.watchStatus(),
       ]);
       this.folders = folders;
       this.stats = stats;
       this.scan = scan;
+      this.watch = watch;
     } catch (e) {
       this.error = String(e);
     }

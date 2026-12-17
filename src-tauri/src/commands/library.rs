@@ -6,9 +6,10 @@ use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::AppPaths;
-use crate::db::{Db, library};
+use crate::db::{Db, library, settings};
 use crate::error::{Error, Result};
 use crate::library::scanner::{self, ScanStatus, Scanner};
+use crate::library::watcher::{self, FolderWatcher, WatchStatus};
 
 /// Opens the system folder picker. `None` if the user cancels.
 #[tauri::command]
@@ -30,6 +31,7 @@ pub fn add_folder(
     app: AppHandle,
     db: State<'_, Db>,
     scanner: State<'_, Scanner>,
+    watcher: State<'_, FolderWatcher>,
     path: String,
 ) -> Result<library::Folder> {
     let folder = {
@@ -45,6 +47,7 @@ pub fn add_folder(
         library::add_folder(&conn, &path)?
     };
     scanner.enqueue(&app, &[folder.id]);
+    sync_watcher(&db, &watcher)?;
     let _ = app.emit(scanner::EVENT_CHANGED, ());
     Ok(folder)
 }
@@ -61,6 +64,7 @@ pub fn remove_folder(
     db: State<'_, Db>,
     paths: State<'_, AppPaths>,
     scanner: State<'_, Scanner>,
+    watcher: State<'_, FolderWatcher>,
     id: i64,
 ) -> Result<()> {
     scanner.forget(id);
@@ -69,18 +73,22 @@ pub fn remove_folder(
         library::remove_folder(&mut conn, id)?;
         scanner::clean_cover_cache(&conn, &paths.covers)?;
     }
+    sync_watcher(&db, &watcher)?;
     let _ = app.emit(scanner::EVENT_CHANGED, ());
     Ok(())
 }
 
-/// Rescans one folder, or all of them when `id` is `None`.
+/// Rescans one folder, or all of them when `id` is `None`. Also retries
+/// watching folders that were not available before.
 #[tauri::command]
 pub fn rescan(
     app: AppHandle,
     db: State<'_, Db>,
     scanner: State<'_, Scanner>,
+    watcher: State<'_, FolderWatcher>,
     id: Option<i64>,
 ) -> Result<()> {
+    sync_watcher(&db, &watcher)?;
     let ids = match id {
         Some(id) => vec![id],
         None => library::list_folders(&db.lock())?
@@ -100,6 +108,24 @@ pub fn scan_status(scanner: State<'_, Scanner>) -> ScanStatus {
 #[tauri::command]
 pub fn library_stats(db: State<'_, Db>) -> Result<library::LibraryStats> {
     library::library_stats(&db.lock())
+}
+
+#[tauri::command]
+pub fn watch_status(watcher: State<'_, FolderWatcher>) -> WatchStatus {
+    watcher.status()
+}
+
+/// Makes the watcher follow the folders and the "watch folders" setting.
+fn sync_watcher(db: &Db, watcher: &FolderWatcher) -> Result<()> {
+    let (folders, enabled) = {
+        let conn = db.lock();
+        (
+            library::list_folders(&conn)?,
+            settings::get_or(&conn, watcher::SETTING_WATCH, true)?,
+        )
+    };
+    watcher.sync(&folders, enabled);
+    Ok(())
 }
 
 /// Checks a folder path before adding it: absolute, and neither inside nor
