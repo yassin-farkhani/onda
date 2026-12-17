@@ -2,7 +2,7 @@
 name = "onda"
 version = "0.1.0"
 description = "A personal music player for Windows"
-authors = ["Yassin Farkhani Erroussi"]
+authors = ["Yassin Farkhani"]
 license = "MIT"
 edition = "2024"
 

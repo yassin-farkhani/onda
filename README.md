@@ -31,7 +31,7 @@ npm run tauri dev
 
 ## AI assistance
 
-The visual design and logo were made with AI tools, mainly Claude, and the code is written with Claude Code. Design direction, decisions and the review of every change are by Yassin Farkhani Erroussi.
+The visual design and logo were made with AI tools, mainly Claude, and the code is written with Claude Code. Design direction, decisions and the review of every change are by Yassin Farkhani.
 
 ## License
 

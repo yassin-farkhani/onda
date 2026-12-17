@@ -2,7 +2,7 @@
 
 Onda is a personal music player for Windows. It plays a local library of legally owned music (Bandcamp, Qobuz, ripped CDs), has a cel-shaded look, and will later serve the same library to an iPhone through a Subsonic-compatible server over Tailscale. It is a personal project in a public repo, so code, commits and docs should read well to someone browsing the portfolio.
 
-Owner: Yassin Farkhani Erroussi (github.com/yassin-farkhani). Final-year Computer Engineering student, security-minded.
+Owner: Yassin Farkhani (github.com/yassin-farkhani). Final-year Computer Engineering student, security-minded.
 
 ## Environment
 
@@ -104,7 +104,7 @@ Mention AI assistance in exactly two places, and nowhere else in the README:
 1. The badge under the title: `![Built with AI assistance](https://img.shields.io/badge/built%20with-AI%20assistance-c2ec3a?labelColor=0f1f1b)`.
 2. A short "AI assistance" section near the end, kept to this text:
 
-> The visual design and logo were made with AI tools, mainly Claude, and the code is written with Claude Code. Design direction, decisions and the review of every change are by Yassin Farkhani Erroussi.
+> The visual design and logo were made with AI tools, mainly Claude, and the code is written with Claude Code. Design direction, decisions and the review of every change are by Yassin Farkhani.
 
 ## Hard rules
 
