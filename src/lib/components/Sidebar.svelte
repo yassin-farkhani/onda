@@ -3,10 +3,20 @@
   import Icon from "./Icon.svelte";
   import { playlists } from "#lib/placeholder.ts";
 
+  import { library } from "#lib/stores/library.svelte.ts";
+
   const queueCount = 14;
-  const watchedFolders = 2;
 
   const path = $derived(page.url.pathname);
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  // "Watching N folders" arrives with the folder watcher (step 5).
+  const status = $derived.by(() => {
+    if (library.scanning) {
+      // Folders are scanned one at a time; queued ones show as "Queued" on the first-run screen.
+      return `Scanning ${plural(1, "folder")}`;
+    }
+    return library.folders.length === 0 ? "No folders" : plural(library.folders.length, "folder");
+  });
 </script>
 
 <aside class="sidebar">
@@ -50,7 +60,7 @@
   </section>
 
   <footer>
-    <p class="onda-status">Watching {watchedFolders} folders</p>
+    <p class="onda-status" class:is-off={library.folders.length === 0} aria-live="polite">{status}</p>
     <a class="onda-nav-item" class:is-active={path === "/settings"} aria-current={path === "/settings" ? "page" : undefined} href="/settings">
       <span class="onda-unslant"><Icon name="settings" />Settings</span>
     </a>
