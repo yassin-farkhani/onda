@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Onda (16–32 px)</title>
+  <circle cx="536" cy="536" r="440" fill="#1C8A72"/>
+  <circle cx="500" cy="500" r="440" fill="#C2EC3A" stroke="#06110F" stroke-width="56"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M70 500 L140 500 C195 500 210 320 272 320 C330 320 338 500 380 500 L620 500 C662 500 670 680 728 680 C790 680 805 500 860 500 L930 500" stroke="#06110F" stroke-width="124"/>
+    <path d="M70 500 L140 500 C195 500 210 320 272 320 C330 320 338 500 380 500 L620 500 C662 500 670 680 728 680 C790 680 805 500 860 500 L930 500" stroke="#E8EFCF" stroke-width="64"/>
+  </g>
+  <circle cx="500" cy="500" r="185" fill="#EF8A4E" stroke="#06110F" stroke-width="56"/>
+  <circle cx="500" cy="500" r="64" fill="#06110F"/>
+</svg>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { page } from "$app/state";
   import Icon from "./Icon.svelte";
+  import logo from "#lib/assets/onda-logo.svg";
   import { playlists } from "#lib/placeholder.ts";
 
   import { library } from "#lib/stores/library.svelte.ts";
@@ -21,7 +22,7 @@
 
 <aside class="sidebar">
   <a class="brand" href="/" aria-label="Onda, go to library">
-    <span class="logo"><span class="logo__icon"><Icon name="disc" /></span></span>
+    <img class="logo" src={logo} alt="" width="48" height="48" />
     <span class="type-wordmark">ONDA</span>
   </a>
 
@@ -87,19 +88,10 @@
     text-decoration: none;
   }
   .logo {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    background: var(--lime);
-    color: var(--on-lime);
-    border: var(--stroke-2) solid var(--ink);
-    border-radius: var(--radius-1);
-    box-shadow: var(--shadow-1);
-    transform: skewX(var(--slant));
-  }
-  .logo__icon {
-    transform: skewX(calc(var(--slant) * -1));
+    display: block;
+    flex: none;
+    width: 48px;
+    height: 48px;
   }
 
   .nav {
