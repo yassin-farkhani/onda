@@ -10,6 +10,10 @@ A Rust core with the system WebView2 keeps the installer and memory use small, a
 
 It compiles to small JavaScript with no runtime framework layer, which keeps the app light. Components and reactive state keep the library, queue and player views manageable. It runs as a static SPA because Tauri has no server.
 
+## SvelteKit 3 from the start
+
+The Tauri template still scaffolds SvelteKit 2, which had open security advisories whose fix is the major upgrade to 3. The advisories hit server features Onda does not use, but the project was still empty, so upgrading cost almost nothing, while doing it later would mean migrating every screen. SvelteKit 3 keeps Svelte 5, moves the config from `svelte.config.js` into the `sveltekit()` plugin in `vite.config.js`, and replaces `$lib` with the `#lib/*` import alias in `package.json`.
+
 ## SQLite for the library
 
 One local file, no service to run, fast enough for very large libraries, with FTS5 for search. Opened in WAL mode so scanning and browsing do not block each other.
