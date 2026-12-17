@@ -1,0 +1,17 @@
+# Node
+node_modules/
+
+# SvelteKit / Vite
+/.svelte-kit/
+/build/
+/package/
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+
+# Rust / Tauri
+/src-tauri/target/
+/src-tauri/gen/schemas/
+
+# Environment and secrets
+.env*
+!.env.example
