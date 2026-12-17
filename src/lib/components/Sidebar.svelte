@@ -1,0 +1,170 @@
+<script lang="ts">
+  import { page } from "$app/state";
+  import Icon from "./Icon.svelte";
+  import { playlists } from "#lib/placeholder.ts";
+
+  const queueCount = 14;
+  const watchedFolders = 2;
+
+  const path = $derived(page.url.pathname);
+</script>
+
+<aside class="sidebar">
+  <a class="brand" href="/" aria-label="Onda, go to library">
+    <span class="logo"><span class="logo__icon"><Icon name="disc" /></span></span>
+    <span class="type-wordmark">ONDA</span>
+  </a>
+
+  <nav aria-label="Main">
+    <ul class="nav">
+      <li>
+        <a class="onda-nav-item" class:is-active={path === "/"} aria-current={path === "/" ? "page" : undefined} href="/">
+          <span class="onda-unslant"><Icon name="library" />Library</span>
+        </a>
+      </li>
+      <li>
+        <a class="onda-nav-item" class:is-active={path === "/queue"} aria-current={path === "/queue" ? "page" : undefined} href="/queue">
+          <span class="onda-unslant"><Icon name="queue" />Queue<span class="onda-count">{queueCount}</span></span>
+        </a>
+      </li>
+    </ul>
+  </nav>
+
+  <section class="playlists" aria-labelledby="playlists-label">
+    <header>
+      <h2 id="playlists-label" class="section-label">Playlists</h2>
+      <button type="button" class="new-playlist" aria-label="New playlist">
+        <span class="new-playlist__box"><Icon name="plus" size={20} /></span>
+      </button>
+    </header>
+    <ul class="nav">
+      {#each playlists as playlist (playlist.id)}
+        {@const href = `/playlist/${playlist.id}`}
+        <li>
+          <a class="onda-nav-item playlist" class:is-active={path === href} aria-current={path === href ? "page" : undefined} {href}>
+            <span class="onda-unslant">{playlist.name}<span class="onda-count">{playlist.count}</span></span>
+          </a>
+        </li>
+      {/each}
+    </ul>
+  </section>
+
+  <footer>
+    <p class="onda-status">Watching {watchedFolders} folders</p>
+    <a class="onda-nav-item" class:is-active={path === "/settings"} aria-current={path === "/settings" ? "page" : undefined} href="/settings">
+      <span class="onda-unslant"><Icon name="settings" />Settings</span>
+    </a>
+  </footer>
+</aside>
+
+<style>
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+    min-height: 0;
+    padding: var(--space-5) var(--space-4) var(--space-4);
+    background: var(--surface);
+    border-right: var(--stroke-2) solid var(--ink);
+    overflow: hidden;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding-left: var(--space-1);
+    text-decoration: none;
+  }
+  .logo {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    background: var(--lime);
+    color: var(--on-lime);
+    border: var(--stroke-2) solid var(--ink);
+    border-radius: var(--radius-1);
+    box-shadow: var(--shadow-1);
+    transform: skewX(var(--slant));
+  }
+  .logo__icon {
+    transform: skewX(calc(var(--slant) * -1));
+  }
+
+  .nav {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+  .onda-nav-item > .onda-unslant {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    min-width: 0;
+  }
+  .onda-nav-item {
+    min-height: 44px;
+  }
+  .playlist {
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .playlist.is-active {
+    font-weight: 700;
+  }
+
+  /* Only the playlist list scrolls, so the folder status and Settings stay visible. */
+  .playlists {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-height: 0;
+  }
+  .playlists .nav {
+    min-height: 0;
+    overflow-y: auto;
+    /* Room for the active item's slant and shadow inside the scroll box. */
+    padding: 0 var(--space-2) var(--space-2) 0;
+  }
+  .playlists header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 14px;
+  }
+  .new-playlist {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    color: var(--text);
+  }
+  .new-playlist__box {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: var(--stroke-1) solid var(--ink);
+    border-radius: var(--radius-1);
+    background: var(--surface);
+  }
+  .new-playlist:hover .new-playlist__box {
+    background: var(--surface-2);
+  }
+
+  footer {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  footer .onda-status {
+    padding-left: 14px;
+  }
+</style>
