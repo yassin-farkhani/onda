@@ -58,7 +58,12 @@ pub fn run() {
                 player::engine::SETTING_VOLUME,
                 player::engine::DEFAULT_VOLUME,
             )?;
-            app.manage(player::engine::Engine::start(app.handle().clone(), volume));
+            let restored = player::engine::restore(&conn);
+            app.manage(player::engine::Engine::start(
+                app.handle().clone(),
+                volume,
+                restored,
+            ));
 
             // Catch up with changes made while Onda was closed.
             let folder_ids: Vec<i64> = folders.iter().map(|f| f.id).collect();
@@ -90,6 +95,16 @@ pub fn run() {
             commands::library::list_tracks,
             commands::library::cover_dir,
             commands::player::play,
+            commands::player::play_next,
+            commands::player::add_to_queue,
+            commands::player::remove_from_queue,
+            commands::player::move_in_queue,
+            commands::player::clear_queue,
+            commands::player::jump_to,
+            commands::player::set_shuffle,
+            commands::player::set_repeat,
+            commands::player::queue_state,
+            commands::player::save_queue_as_playlist,
             commands::player::toggle_playback,
             commands::player::seek,
             commands::player::next_track,

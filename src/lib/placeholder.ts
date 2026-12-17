@@ -75,7 +75,6 @@ export const playlistTracks: SampleTrack[] = [
   { id: "p9", n: 9, title: "Last Ferry", artist: "Cardo Ruiz", album: "Bassline Weather", format: "FLAC", seconds: 242, art: 11 },
 ];
 
-export const queueNext: SampleTrack[] = playlistTracks.slice(2);
 
 export const searchSongs: (SampleTrack & { titleParts: [string, string, string] })[] = [
   { id: "s1", n: 1, title: "Night Bus Theory", titleParts: ["", "Night", " Bus Theory"], artist: "Lowtide Unit", album: "Night Bus Theory", format: "FLAC", seconds: 292, art: 1 },

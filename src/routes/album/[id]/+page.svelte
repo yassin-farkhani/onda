@@ -9,6 +9,7 @@
   import { library } from "#lib/stores/library.svelte.ts";
   import { libraryView } from "#lib/stores/libraryView.svelte.ts";
   import { player } from "#lib/stores/player.svelte.ts";
+  import { openTrackMenu } from "#lib/menus.ts";
   import { commonFolder, formatBytes, formatDate, formatQuality, plural } from "#lib/format.ts";
 
   const id = $derived(Number(page.params.id));
@@ -55,7 +56,8 @@
   const qualities = $derived([...new Set(tracks.map(formatQuality))].join(", "));
   const bytes = $derived(tracks.reduce((sum, t) => sum + t.size, 0));
   const folder = $derived(commonFolder(tracks.map((t) => t.path)));
-  const playAt = (index: number) => player.play(tracks.map((t) => t.id), index);
+  const ids = $derived(tracks.map((t) => t.id));
+  const playAt = (index: number) => player.play(ids, { start: index, context: album?.title });
 </script>
 
 {#if album}
@@ -68,10 +70,17 @@
       <p class="meta">
         {album.year ? `${album.year} · ` : ""}{plural(album.trackCount, "track")} · {minutes} min
       </p>
-      <!-- Shuffle comes with the queue (step 8), playlists in step 9. -->
+      <!-- Playlists come in step 9. -->
       <div class="buttons">
         <button type="button" class="onda-btn onda-btn--primary" disabled={tracks.length === 0} onclick={() => playAt(0)}><span><Icon name="play" size={20} />Play</span></button>
-        <button type="button" class="onda-btn" disabled><Icon name="shuffle" size={20} />Shuffle</button>
+        <button
+          type="button"
+          class="onda-btn"
+          disabled={tracks.length === 0}
+          onclick={() => player.play(ids, { shuffle: true, context: album?.title })}
+        >
+          <Icon name="shuffle" size={20} />Shuffle
+        </button>
         <button type="button" class="onda-btn" disabled><Icon name="plus" size={20} />Add to playlist</button>
       </div>
     </div>
@@ -85,6 +94,7 @@
       showFormat={false}
       playingId={player.track?.id}
       onplay={playAt}
+      oncontext={(i, e) => openTrackMenu(e, [ids[i]])}
       label="Tracks on {album.title}"
     />
 

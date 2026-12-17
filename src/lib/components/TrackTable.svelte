@@ -30,6 +30,7 @@
     virtual = false,
     label,
     onplay,
+    oncontext,
   }: {
     tracks: TrackRowData[];
     playingId?: string | number;
@@ -42,6 +43,8 @@
     label: string;
     /** Double-click or Enter on row `index`. */
     onplay?: (index: number) => void;
+    /** Right-click or the menu key on row `index`. */
+    oncontext?: (index: number, e: MouseEvent) => void;
   } = $props();
 
   // Fixed so the virtual list can place rows without measuring them.
@@ -96,6 +99,7 @@
       aria-label="Play {track.title}"
       ondblclick={() => onplay(index)}
       onkeydown={(e) => keydown(e, index)}
+      oncontextmenu={(e) => oncontext?.(index, e)}
     ></button>
   {/if}
 {/snippet}

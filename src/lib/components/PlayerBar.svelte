@@ -37,8 +37,13 @@
 
   <div class="transport">
     <div class="controls">
-      <!-- Shuffle and repeat come with the queue (step 8). -->
-      <button type="button" class="onda-btn onda-btn--icon" aria-label="Shuffle" disabled>
+      <button
+        type="button"
+        class="onda-btn onda-btn--icon toggle"
+        aria-label="Shuffle"
+        aria-pressed={player.state.shuffle}
+        onclick={() => player.toggleShuffle()}
+      >
         <Icon name="shuffle" />
       </button>
       <button type="button" class="onda-btn onda-btn--icon" aria-label="Previous" disabled={!track} onclick={() => player.previous()}>
@@ -56,8 +61,15 @@
       <button type="button" class="onda-btn onda-btn--icon" aria-label="Next" disabled={!player.hasNext} onclick={() => player.next()}>
         <Icon name="next" />
       </button>
-      <button type="button" class="onda-btn onda-btn--icon" aria-label="Repeat" disabled>
-        <Icon name="repeat" />
+      <button
+        type="button"
+        class="onda-btn onda-btn--icon toggle"
+        aria-label="Repeat {player.state.repeat}"
+        aria-pressed={player.state.repeat !== "off"}
+        title="Repeat {player.state.repeat}"
+        onclick={() => player.cycleRepeat()}
+      >
+        <Icon name={player.state.repeat === "one" ? "repeat-one" : "repeat"} />
       </button>
     </div>
     <div class="seek">
@@ -154,6 +166,20 @@
     display: flex;
     align-items: center;
     gap: var(--space-4);
+  }
+  /* On is shown by a dot as well as the accent colour. */
+  .toggle {
+    position: relative;
+  }
+  .toggle[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    bottom: 4px;
+    left: 50%;
+    width: 4px;
+    height: 4px;
+    background: currentColor;
+    transform: translateX(-50%);
   }
   .onda-play {
     width: 50px;

@@ -5,8 +5,10 @@
   import { playlists } from "#lib/placeholder.ts";
 
   import { library } from "#lib/stores/library.svelte.ts";
+  import { player } from "#lib/stores/player.svelte.ts";
 
-  const queueCount = 14;
+  // Tracks still to play: the current one and those after it.
+  const queueCount = $derived(player.upcoming.length + (player.track ? 1 : 0));
 
   const path = $derived(page.url.pathname);
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -41,7 +43,7 @@
       </li>
       <li>
         <a class="onda-nav-item" class:is-active={path === "/queue"} aria-current={path === "/queue" ? "page" : undefined} href="/queue">
-          <span class="onda-unslant"><Icon name="queue" />Queue<span class="onda-count">{queueCount}</span></span>
+          <span class="onda-unslant"><Icon name="queue" />Queue{#if queueCount > 0}<span class="onda-count">{queueCount}</span>{/if}</span>
         </a>
       </li>
     </ul>

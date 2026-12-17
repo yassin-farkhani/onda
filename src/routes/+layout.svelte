@@ -11,6 +11,7 @@
   import PlayerBar from "#lib/components/PlayerBar.svelte";
   import SearchField from "#lib/components/SearchField.svelte";
   import WindowControls from "#lib/components/WindowControls.svelte";
+  import ContextMenu from "#lib/components/ContextMenu.svelte";
   import { topbar } from "#lib/stores/topbar.svelte.ts";
   import { library } from "#lib/stores/library.svelte.ts";
   import { player } from "#lib/stores/player.svelte.ts";
@@ -65,6 +66,7 @@
   {#if !firstRun}
     <PlayerBar />
   {/if}
+  <ContextMenu />
 </div>
 
 <style>

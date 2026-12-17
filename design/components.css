@@ -104,6 +104,35 @@
 .onda-track.is-playing .onda-track__title, .onda-track.is-playing .onda-track__n { color: var(--accent); }
 .onda-tracks__head { display: grid; grid-template-columns: 40px minmax(0, 3fr) minmax(0, 2fr) 72px 56px; gap: var(--space-3); padding: 0 var(--space-3) var(--space-2); border-bottom: var(--stroke-1) solid var(--ink); font: 800 12px/16px var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-muted); }
 
+/* Menu (context menus) */
+.onda-menu {
+  position: fixed; z-index: 100; min-width: 200px; padding: var(--space-1); box-sizing: border-box;
+  background: var(--surface); border: var(--stroke-2) solid var(--ink); border-radius: var(--radius-1); box-shadow: var(--shadow-2);
+}
+.onda-menu__item {
+  display: flex; align-items: center; gap: var(--space-3); width: 100%; height: 44px; padding: 0 var(--space-3); box-sizing: border-box;
+  font: 600 14px/18px var(--font-ui); color: var(--text); text-align: left;
+  background: transparent; border: 0; border-radius: var(--radius-1); cursor: pointer;
+}
+.onda-menu__item:hover, .onda-menu__item:focus-visible { background: var(--surface-2); }
+.onda-menu__item:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Dialog and text input */
+.onda-dialog {
+  width: min(440px, calc(100vw - 48px)); padding: var(--space-5); box-sizing: border-box; color: var(--text);
+  background: var(--surface); border: var(--stroke-2) solid var(--ink); border-radius: var(--radius-1); box-shadow: var(--shadow-3);
+}
+.onda-dialog::backdrop { background: var(--bg); opacity: 0.7; }
+.onda-dialog__title { margin: 0 0 var(--space-4); font: 800 20px/24px var(--font-display); letter-spacing: 0.02em; text-transform: uppercase; }
+.onda-dialog__actions { display: flex; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-5); }
+.onda-label { display: block; margin-bottom: var(--space-2); font: 600 13px/18px var(--font-ui); color: var(--text-muted); }
+.onda-input {
+  display: block; width: 100%; height: 44px; padding: 0 var(--space-3); box-sizing: border-box;
+  font: 400 15px/20px var(--font-ui); color: var(--text); background: var(--bg);
+  border: var(--stroke-2) solid var(--ink); border-radius: var(--radius-1);
+}
+.onda-input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
 /* Slider (seek, volume) */
 .onda-slider { position: relative; height: 8px; background: var(--bg); border: var(--stroke-1) solid var(--ink); border-radius: var(--radius-1); }
 .onda-slider__fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); }

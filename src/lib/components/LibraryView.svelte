@@ -9,6 +9,7 @@
   import { library } from "#lib/stores/library.svelte.ts";
   import { libraryView as view, type LibraryTab } from "#lib/stores/libraryView.svelte.ts";
   import { player } from "#lib/stores/player.svelte.ts";
+  import { openAlbumMenu, openTrackMenu } from "#lib/menus.ts";
   import { rescan, type AlbumSort, type AlbumSummary } from "#lib/api/library.ts";
   import { formatBytes, formatName, formatShort, formatTime, isNew, plural, railLetter } from "#lib/format.ts";
 
@@ -164,6 +165,7 @@
             {#each albums as album (album.id)}
               <AlbumCard
                 href="/album/{album.id}"
+                oncontextmenu={(e) => openAlbumMenu(e, album.id)}
                 title={album.title}
                 artist={album.artist}
                 year={album.year}
@@ -171,6 +173,7 @@
                 art={album.id}
                 src={library.coverSrc(album.coverHash)}
                 isNew={isNew(album.addedAt)}
+                isPlaying={player.track?.albumId === album.id}
               />
             {/each}
           </div>
@@ -179,7 +182,7 @@
     {:else if view.tab === "albums"}
       <VirtualList bind:this={list} items={view.albums} rowHeight={ROW} label="Albums">
         {#snippet row(album)}
-          <a class="item album-item" href="/album/{album.id}">
+          <a class="item album-item" href="/album/{album.id}" oncontextmenu={(e) => openAlbumMenu(e, album.id)}>
             <span class="thumb"><Cover art={album.id} src={library.coverSrc(album.coverHash)} /></span>
             <span class="names">
               <span class="name">{album.title}</span>
@@ -211,7 +214,8 @@
         showCover
         virtual
         playingId={player.track?.id}
-        onplay={(i) => player.play(view.tracks.map((t) => t.id), i)}
+        onplay={(i) => player.play(view.tracks.map((t) => t.id), { start: i, context: "All tracks" })}
+        oncontext={(i, e) => openTrackMenu(e, [view.tracks[i].id])}
         label="All tracks"
       />
     {:else}

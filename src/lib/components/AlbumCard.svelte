@@ -11,6 +11,7 @@
     src = null,
     isNew = false,
     isPlaying = false,
+    oncontextmenu,
   }: {
     href: string;
     title: string;
@@ -21,10 +22,11 @@
     src?: string | null;
     isNew?: boolean;
     isPlaying?: boolean;
+    oncontextmenu?: (e: MouseEvent) => void;
   } = $props();
 </script>
 
-<a class="onda-album" {href}>
+<a class="onda-album" {href} {oncontextmenu}>
   <div class="onda-album__cover">
     <Cover {art} {src} />
     {#if isPlaying}<span class="onda-tag playing">Now playing</span>{/if}
