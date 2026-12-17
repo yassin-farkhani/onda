@@ -1,0 +1,35 @@
+# Decisions
+
+Short records of the choices behind Onda and why they were made.
+
+## Tauri 2 instead of Electron
+
+A Rust core with the system WebView2 keeps the installer and memory use small, and Rust is a good fit for file scanning, audio and a local server. The UI stays in web tech, so the same frontend can later be served to a phone.
+
+## SvelteKit + Svelte 5 for the UI
+
+It compiles to small JavaScript with no runtime framework layer, which keeps the app light. Components and reactive state keep the library, queue and player views manageable. It runs as a static SPA because Tauri has no server.
+
+## SQLite for the library
+
+One local file, no service to run, fast enough for very large libraries, with FTS5 for search. Opened in WAL mode so scanning and browsing do not block each other.
+
+## Local files are read-only
+
+Onda never writes to the music. Metadata fixes belong in a tagger. This keeps the library safe from bugs in the app.
+
+## iPhone through Subsonic + Amperfy, not a native app
+
+A native iOS app needs a Mac and Xcode. Free signing expires every 7 days, and keeping it longer means the paid developer program. A home-screen web app cannot reliably keep playing with the screen locked on iOS. Onda instead exposes a Subsonic/OpenSubsonic-compatible API and uses Amperfy (free, open source) on the phone: it streams and downloads for offline use, with lock-screen and background playback. A web version of Onda for the phone (phase 6) covers browsing and remote control in Onda's own style.
+
+## Tailscale for remote access
+
+No router ports are opened. The server is only reachable from the owner's own devices on the tailnet, and Tailscale can issue HTTPS certificates for its `ts.net` names.
+
+## Storage formats
+
+The library keeps FLAC (MP3 320 when FLAC is not available). The server transcodes to Opus for the phone to save space and data.
+
+## Legal sources only
+
+Music comes from purchases (Bandcamp, Qobuz) and ripped CDs. Streaming services are integrated only through their official APIs and players. Their audio is never downloaded or cached.
