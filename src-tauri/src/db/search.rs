@@ -54,7 +54,7 @@ pub fn search(conn: &Connection, input: &str, limit: u32) -> Result<SearchResult
              FROM tracks_fts f
              JOIN tracks t ON t.id = f.rowid
              {TRACK_JOINS}
-             WHERE tracks_fts MATCH ?1
+             WHERE tracks_fts MATCH ?1 AND t.superseded = 0
              ORDER BY f.rank
              LIMIT ?2"
         );

@@ -174,6 +174,37 @@ pub fn list_folders(conn: &Connection) -> Result<Vec<Folder>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderSummary {
+    pub id: i64,
+    pub path: String,
+    pub added_at: i64,
+    pub albums: u32,
+    pub tracks: u32,
+}
+
+/// Folders with how many albums and tracks they hold.
+pub fn folder_summaries(conn: &Connection) -> Result<Vec<FolderSummary>> {
+    let mut stmt = conn.prepare(
+        "SELECT f.id, f.path, f.added_at, count(DISTINCT t.album_id), count(t.id)
+         FROM folders f
+         LEFT JOIN tracks t ON t.folder_id = f.id AND t.superseded = 0
+         GROUP BY f.id
+         ORDER BY f.path",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(FolderSummary {
+            id: r.get(0)?,
+            path: r.get(1)?,
+            added_at: r.get(2)?,
+            albums: r.get(3)?,
+            tracks: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Removes a folder and its tracks, then drops albums, artists and covers left without tracks.
 pub fn remove_folder(conn: &mut Connection, folder_id: i64) -> Result<()> {
     let tx = conn.transaction()?;
@@ -320,6 +351,50 @@ pub fn delete_tracks(conn: &Connection, paths: &[&str]) -> Result<usize> {
     Ok(removed)
 }
 
+/// Applies the "Prefer FLAC over MP3" setting: when enabled, an MP3 is hidden if
+/// its album also has a FLAC of the same track (same disc and track number, or
+/// the same title). Returns how many tracks end up hidden.
+pub fn apply_prefer_flac(conn: &Connection, enabled: bool) -> Result<usize> {
+    conn.execute("UPDATE tracks SET superseded = 0 WHERE superseded <> 0", [])?;
+    if !enabled {
+        return Ok(0);
+    }
+    Ok(conn.execute(
+        "UPDATE tracks SET superseded = 1
+         WHERE format = 'mp3' AND EXISTS (
+             SELECT 1 FROM tracks f
+             WHERE f.album_id = tracks.album_id AND f.format = 'flac'
+               AND ((f.track_number IS NOT NULL AND f.track_number = tracks.track_number
+                     AND coalesce(f.disc_number, 1) = coalesce(tracks.disc_number, 1))
+                    OR f.title = tracks.title COLLATE NOCASE))",
+        [],
+    )?)
+}
+
+pub fn album_has_cover(conn: &Connection, album_id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT cover_id IS NOT NULL FROM albums WHERE id = ?1",
+        [album_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// Album of a stored track.
+pub fn track_album_id(conn: &Connection, track_id: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT album_id FROM tracks WHERE id = ?1",
+        [track_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// Hashes of every stored cover (thumbnails to keep in the cache).
+pub fn cover_hashes(conn: &Connection) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT hash FROM covers")?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Removes albums, artists and covers no longer used by any track.
 pub fn prune_orphans(conn: &Connection) -> Result<Pruned> {
     let albums = conn.execute(
@@ -388,7 +463,7 @@ pub fn get_track(conn: &Connection, id: i64) -> Result<Track> {
 /// Tracks of an album in disc and track order.
 pub fn album_tracks(conn: &Connection, album_id: i64) -> Result<Vec<Track>> {
     let sql = format!(
-        "{} WHERE t.album_id = ?1
+        "{} WHERE t.album_id = ?1 AND t.superseded = 0
          ORDER BY coalesce(t.disc_number, 1), t.track_number IS NULL, t.track_number, t.title COLLATE NOCASE",
         track_select()
     );
@@ -415,7 +490,7 @@ pub fn list_albums(conn: &Connection, sort: AlbumSort) -> Result<Vec<AlbumSummar
                 max(t.format = 'flac'), count(t.id), sum(t.duration_ms), c.hash, al.added_at
          FROM albums al
          JOIN artists ar ON ar.id = al.artist_id
-         JOIN tracks t ON t.album_id = al.id
+         JOIN tracks t ON t.album_id = al.id AND t.superseded = 0
          LEFT JOIN covers c ON c.id = al.cover_id
          GROUP BY al.id
          ORDER BY {order}"
@@ -443,7 +518,7 @@ pub fn list_albums(conn: &Connection, sort: AlbumSort) -> Result<Vec<AlbumSummar
 
 pub fn library_stats(conn: &Connection) -> Result<LibraryStats> {
     Ok(conn.query_row(
-        "SELECT (SELECT count(*) FROM albums), count(*), coalesce(sum(size), 0) FROM tracks",
+        "SELECT count(DISTINCT album_id), count(*), coalesce(sum(size), 0) FROM tracks WHERE superseded = 0",
         [],
         |r| {
             Ok(LibraryStats {
@@ -694,6 +769,55 @@ pub(crate) mod tests {
             remove_folder(&mut conn, rips.id),
             Err(Error::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn prefer_flac_hides_matching_mp3s_only() {
+        let conn = open_in_memory().unwrap();
+        let folder = add_folder(&conn, r"D:\Music").unwrap();
+        let track = |path: &str, title: &str, n: Option<u32>, format: Format| {
+            let mut t = sample(folder.id, path, title, "Overpass Hymn", "The Drain Choir");
+            t.track_number = n;
+            t.format = format;
+            upsert_track(&conn, &t).unwrap()
+        };
+        track("flac/01.flac", "Underpass Choir", Some(1), Format::Flac);
+        track("flac/02.flac", "Overpass Hymn", Some(2), Format::Flac);
+        let by_number = track("mp3/01.mp3", "Underpass Choir (edit)", Some(1), Format::Mp3);
+        let by_title = track("mp3/x.mp3", "overpass hymn", None, Format::Mp3);
+        let bonus = track("mp3/10.mp3", "Bonus", Some(10), Format::Mp3);
+        // Same title on another album is not a duplicate.
+        let mut other = sample(
+            folder.id,
+            "other.mp3",
+            "Underpass Choir",
+            "Live",
+            "The Drain Choir",
+        );
+        other.format = Format::Mp3;
+        let other = upsert_track(&conn, &other).unwrap();
+
+        assert_eq!(apply_prefer_flac(&conn, true).unwrap(), 2);
+        let hidden = |id: i64| -> bool {
+            conn.query_row("SELECT superseded FROM tracks WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        assert!(hidden(by_number) && hidden(by_title));
+        assert!(!hidden(bonus) && !hidden(other));
+
+        let album = get_track(&conn, bonus).unwrap().album_id;
+        assert_eq!(album_tracks(&conn, album).unwrap().len(), 3);
+        assert_eq!(library_stats(&conn).unwrap().tracks, 4);
+        let summary = list_albums(&conn, AlbumSort::Title).unwrap();
+        assert_eq!(
+            summary.iter().find(|a| a.id == album).unwrap().track_count,
+            3
+        );
+
+        assert_eq!(apply_prefer_flac(&conn, false).unwrap(), 0);
+        assert_eq!(album_tracks(&conn, album).unwrap().len(), 5);
     }
 
     #[test]

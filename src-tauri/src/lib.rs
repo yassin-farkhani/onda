@@ -1,10 +1,20 @@
-// The queries are wired to commands from step 4 on; drop these allows then.
+mod commands;
+// Playlist and search queries are wired to commands in later steps; drop this allow then.
 #[allow(dead_code)]
 mod db;
-#[allow(dead_code)]
 mod error;
+mod library;
+
+use std::path::PathBuf;
 
 use tauri::Manager;
+
+/// Where Onda keeps its own files. Never next to the music.
+pub struct AppPaths {
+    pub db: PathBuf,
+    /// Cover thumbnails, served to the UI through the asset protocol.
+    pub covers: PathBuf,
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -19,13 +29,40 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let dir = app.path().app_data_dir()?;
-            std::fs::create_dir_all(&dir)?;
-            let conn = db::open(&dir.join(db::FILE_NAME))?;
+            let data_dir = app.path().app_data_dir()?;
+            let cache_dir = app.path().app_cache_dir()?;
+            std::fs::create_dir_all(&data_dir)?;
+            let paths = AppPaths {
+                db: data_dir.join(db::FILE_NAME),
+                covers: cache_dir.join("covers"),
+            };
+            std::fs::create_dir_all(&paths.covers)?;
+
+            let conn = db::open(&paths.db)?;
+            // Catch up with changes made while Onda was closed.
+            let folder_ids: Vec<i64> = db::library::list_folders(&conn)?
+                .into_iter()
+                .map(|f| f.id)
+                .collect();
+            let scanner = library::scanner::Scanner::new(paths.db.clone(), paths.covers.clone());
+            scanner.enqueue(app.handle(), &folder_ids);
+
             app.manage(db::Db::new(conn));
+            app.manage(paths);
+            app.manage(scanner);
             Ok(())
         })
+        .invoke_handler(tauri::generate_handler![
+            commands::library::pick_folder,
+            commands::library::add_folder,
+            commands::library::list_folders,
+            commands::library::remove_folder,
+            commands::library::rescan,
+            commands::library::scan_status,
+            commands::library::library_stats,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

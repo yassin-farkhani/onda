@@ -140,8 +140,13 @@ CREATE TRIGGER playlists_au AFTER UPDATE OF name ON playlists BEGIN
 END;
 "#;
 
+// v2: hide an MP3 when the same track exists as FLAC ("Prefer FLAC over MP3").
+const V2: &str = r#"
+ALTER TABLE tracks ADD COLUMN superseded INTEGER NOT NULL DEFAULT 0;
+"#;
+
 /// Migrations in order; index `i` takes the schema from version `i` to `i + 1`.
-const MIGRATIONS: &[&str] = &[V1];
+const MIGRATIONS: &[&str] = &[V1, V2];
 
 /// The schema version this build expects.
 pub const VERSION: i64 = MIGRATIONS.len() as i64;
