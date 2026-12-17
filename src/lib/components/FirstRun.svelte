@@ -145,6 +145,10 @@
 </div>
 
 <style>
+  /* The window controls float in the top-right corner on this screen. */
+  .intro {
+    padding-right: var(--window-controls-width);
+  }
   .intro p {
     max-width: 720px;
     margin-top: var(--space-4);

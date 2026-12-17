@@ -37,3 +37,9 @@ The library keeps FLAC (MP3 320 when FLAC is not available). The server transcod
 ## Legal sources only
 
 Music comes from purchases (Bandcamp, Qobuz) and ripped CDs. Streaming services are integrated only through their official APIs and players. Their audio is never downloaded or cached.
+
+## A custom title bar
+
+The native Windows title bar is a grey strip that ignores the theme and takes height from a layout already tight at 1280 × 800. Onda turns it off (`decorations: false`) and draws minimize, maximize and close at the end of the search row, with the empty space around them and around the sidebar logo as the drag area. Windows still draws the shadow, rounded corners and resize borders, and Alt+F4 still closes the window. window-state is told not to save or restore decorations, so an older saved state cannot bring the native frame back.
+
+The cost is Snap Layouts: on Windows 11 the layout menu appears when hovering the native maximize button, and Onda's own button does not show it.

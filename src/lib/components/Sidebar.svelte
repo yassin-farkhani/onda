@@ -24,10 +24,13 @@
 </script>
 
 <aside class="sidebar">
-  <a class="brand" href="/" aria-label="Onda, go to library">
-    <img class="logo" src={logo} alt="" width="48" height="48" />
-    <span class="type-wordmark">ONDA</span>
-  </a>
+  <!-- Title bar area: the space around the logo link drags the window. -->
+  <div class="brand-row" data-tauri-drag-region>
+    <a class="brand" href="/" aria-label="Onda, go to library">
+      <img class="logo" src={logo} alt="" width="48" height="48" />
+      <span class="type-wordmark">ONDA</span>
+    </a>
+  </div>
 
   <nav aria-label="Main">
     <ul class="nav">
@@ -77,12 +80,18 @@
     flex-direction: column;
     gap: var(--space-5);
     min-height: 0;
-    padding: var(--space-5) var(--space-4) var(--space-4);
+    padding: 0 var(--space-4) var(--space-4);
     background: var(--surface);
     border-right: var(--stroke-2) solid var(--ink);
     overflow: hidden;
   }
 
+  /* Spans the sidebar's full width and its top padding, so all of it is drag area. */
+  .brand-row {
+    display: flex;
+    margin: 0 calc(var(--space-4) * -1);
+    padding: var(--space-5) var(--space-4) 0;
+  }
   .brand {
     display: flex;
     align-items: center;

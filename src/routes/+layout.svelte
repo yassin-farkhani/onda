@@ -9,6 +9,7 @@
   import Sidebar from "#lib/components/Sidebar.svelte";
   import PlayerBar from "#lib/components/PlayerBar.svelte";
   import SearchField from "#lib/components/SearchField.svelte";
+  import WindowControls from "#lib/components/WindowControls.svelte";
   import { topbar } from "#lib/stores/topbar.svelte.ts";
   import { library } from "#lib/stores/library.svelte.ts";
 
@@ -26,15 +27,20 @@
   <Sidebar />
 
   <main class="main onda-halftone">
-    {#if !firstRun}
-      <div class="topbar">
+    <!-- The top row doubles as the title bar: its empty space drags the window
+         (only direct clicks on elements marked data-tauri-drag-region). -->
+    <div class="topbar" class:bare={firstRun} data-tauri-drag-region>
+      {#if !firstRun}
         <div class="search"><SearchField /></div>
         {#if topbar.actions}
-          <div class="actions">{@render topbar.actions()}</div>
+          <div class="actions" data-tauri-drag-region>{@render topbar.actions()}</div>
         {/if}
-      </div>
-    {/if}
-    {@render children()}
+      {/if}
+      <WindowControls />
+    </div>
+    <div class="content">
+      {@render children()}
+    </div>
   </main>
 
   {#if !firstRun}
@@ -44,6 +50,8 @@
 
 <style>
   .shell {
+    --window-control-width: 46px;
+    --window-controls-width: calc(3 * var(--window-control-width));
     display: grid;
     grid-template-columns: 240px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
@@ -57,16 +65,29 @@
     grid-column: 1 / -1;
   }
   .main {
+    position: relative;
+    display: flex;
+    flex-direction: column;
     min-width: 0;
-    overflow-y: auto;
-    padding: var(--space-6) var(--space-6) var(--space-7) 40px;
-    container: main / inline-size;
+    min-height: 0;
   }
+  /* Pinned above the scrolling content, so the window controls and the drag
+     area stay reachable. Its padding is part of the drag area. */
   .topbar {
+    flex: none;
     display: flex;
     align-items: center;
     gap: var(--space-5);
-    margin-bottom: var(--space-6);
+    padding: var(--space-6) var(--space-6) var(--space-6) 40px;
+  }
+  /* First run has no search row: the controls float in the top corner instead
+     of pushing the welcome screen down. */
+  .topbar.bare {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 1;
+    padding-left: var(--space-6);
   }
   .search {
     flex: 1;
@@ -77,5 +98,21 @@
     align-items: center;
     gap: var(--space-4);
     margin-left: auto;
+  }
+  .topbar :global(.window-controls) {
+    margin-left: auto;
+  }
+  .actions + :global(.window-controls) {
+    margin-left: 0;
+  }
+  .content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 var(--space-6) var(--space-7) 40px;
+    container: main / inline-size;
+  }
+  .topbar.bare + .content {
+    padding-top: var(--space-6);
   }
 </style>
