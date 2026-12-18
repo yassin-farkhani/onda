@@ -11,14 +11,15 @@
   import { player } from "#lib/stores/player.svelte.ts";
   import { openAlbumMenu, openTrackMenu } from "#lib/menus.ts";
   import { trackDrag } from "#lib/stores/trackDrag.svelte.ts";
-  import { rescan, type AlbumSort, type AlbumSummary } from "#lib/api/library.ts";
-  import { formatBytes, formatName, formatShort, formatTime, isNew, plural, railLetter } from "#lib/format.ts";
+  import { rescan, type AlbumSort, type AlbumSummary, type Track } from "#lib/api/library.ts";
+  import { albumLabel, artSeed, formatBytes, formatName, formatShort, formatTime, isNew, plural, railLetter } from "#lib/format.ts";
 
   const tabs: { id: LibraryTab; label: string }[] = [
     { id: "albums", label: "Albums" },
     { id: "artists", label: "Artists" },
     { id: "tracks", label: "Tracks" },
-    { id: "folders", label: "Folders" },
+    { id: "unassigned", label: "Unassigned" },
+    { id: "folder", label: "Folder" },
   ];
   const sorts: { id: AlbumSort; label: string }[] = [
     { id: "recentlyAdded", label: "Recently added" },
@@ -55,19 +56,19 @@
     return rows;
   });
 
-  const trackRows = $derived<TrackRowData[]>(
-    view.tracks.map((t) => ({
-      id: t.id,
-      n: t.trackNumber ?? "",
-      title: t.title,
-      artist: t.artist,
-      album: t.album,
-      format: formatShort(t),
-      seconds: t.durationMs / 1000,
-      art: t.albumId,
-      cover: library.coverSrc(t.coverHash),
-    })),
-  );
+  const toRow = (t: Track): TrackRowData => ({
+    id: t.id,
+    n: t.trackNumber ?? "",
+    title: t.title,
+    artist: t.artist,
+    album: albumLabel(t),
+    format: formatShort(t),
+    seconds: t.durationMs / 1000,
+    art: artSeed(t),
+    cover: library.coverSrc(t.coverHash),
+  });
+  const trackRows = $derived(view.tracks.map(toRow));
+  const unassignedRows = $derived(view.unassigned.map(toRow));
 
   // The A–Z rail: the text each item is filed under, or null when the order is not alphabetical.
   const railKeys = $derived.by((): string[] | null => {
@@ -220,8 +221,27 @@
         ondragstart={(i, e) => trackDrag.begin(e, [view.tracks[i].id], view.tracks[i].title)}
         label="All tracks"
       />
+    {:else if view.tab === "unassigned"}
+      {#if view.unassigned.length === 0}
+        <p class="empty">
+          Nothing here. Files right in your music folder, outside any album folder, show up here.
+        </p>
+      {:else}
+        <TrackTable
+          tracks={unassignedRows}
+          showCover
+          showAlbum={false}
+          virtual
+          playingId={player.track?.id}
+          onplay={(i) => player.play(view.unassigned.map((t) => t.id), { start: i, context: "Unassigned" })}
+          oncontext={(i, e) => openTrackMenu(e, [view.unassigned[i].id])}
+          ondragstart={(i, e) => trackDrag.begin(e, [view.unassigned[i].id], view.unassigned[i].title)}
+          label="Unassigned tracks"
+        />
+      {/if}
     {:else}
-      <ul class="folders" aria-label="Library folders">
+      {#if library.error}<p class="error" role="alert">{library.error}</p>{/if}
+      <ul class="folders" aria-label="Music folder">
         {#each library.folders as folder (folder.id)}
           {@const watched = library.watch.folders.includes(folder.id)}
           <li class="folder">
@@ -236,8 +256,12 @@
           </li>
         {/each}
       </ul>
-      <button type="button" class="onda-btn onda-btn--primary add" onclick={() => void library.pickAndAdd()}>
-        <span><Icon name="folder-plus" size={20} />Add folder</span>
+      <p class="rule">
+        Each folder inside your music folder is one album, and files right in it are unassigned. Folders
+        deeper than that are not read.
+      </p>
+      <button type="button" class="onda-btn onda-btn--primary add" onclick={() => void library.pickFolder()}>
+        <span><Icon name="folder" size={20} />Change folder</span>
       </button>
     {/if}
   </div>
@@ -378,6 +402,15 @@
     text-align: right;
   }
 
+  .empty,
+  .rule {
+    max-width: 60ch;
+    font: 400 15px/22px var(--font-ui);
+    color: var(--text-muted);
+  }
+  .rule {
+    margin-bottom: var(--space-5);
+  }
   .folders {
     display: flex;
     flex-direction: column;

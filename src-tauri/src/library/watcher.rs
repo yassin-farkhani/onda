@@ -157,7 +157,8 @@ fn worth_scanning(path: &Path) -> bool {
 }
 
 /// Groups paths by the library folder they are in. Paths outside every folder,
-/// and the folder roots themselves, are dropped (a root change is not a track change).
+/// the folder roots themselves (a root change is not a track change) and paths
+/// deeper than an album folder's files (never read) are dropped.
 pub fn route<'a>(
     roots: &[(i64, PathBuf)],
     paths: impl IntoIterator<Item = &'a PathBuf>,
@@ -170,7 +171,7 @@ pub fn route<'a>(
         let l = lower(path);
         let Some((id, _)) = roots
             .iter()
-            .find(|(_, root)| l.starts_with(root) && l != *root)
+            .find(|(_, root)| matches!(super::scanner::depth(root, &l), Some(1 | 2)))
         else {
             continue;
         };
@@ -199,6 +200,7 @@ mod tests {
             r"E:\Rips\C\02.mp3",
             r"D:\Music\Bandcamp 2\x.flac",
             r"D:\Music\Bandcamp",
+            r"D:\Music\Bandcamp\A\Disc 2\01.flac",
             r"C:\Other\y.flac",
         ]
         .iter()

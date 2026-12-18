@@ -54,7 +54,8 @@ export interface WatchStatus {
 }
 
 export const pickFolder = () => invoke<string | null>("pick_folder");
-export const addFolder = (path: string) => invoke<Folder>("add_folder", { path });
+/** Makes `path` the library folder, replacing the previous one. */
+export const setLibraryFolder = (path: string) => invoke<Folder>("set_library_folder", { path });
 export const listFolders = () => invoke<FolderSummary[]>("list_folders");
 export const removeFolder = (id: number) => invoke<void>("remove_folder", { id });
 export const rescan = (id?: number) => invoke<void>("rescan", { id: id ?? null });
@@ -84,8 +85,9 @@ export interface Track {
   path: string;
   title: string;
   artist: string;
-  albumId: number;
-  album: string;
+  /** null for an unassigned track (right in the library folder). */
+  albumId: number | null;
+  album: string | null;
   albumArtist: string;
   trackNumber: number | null;
   discNumber: number | null;
@@ -119,6 +121,7 @@ export const listAlbums = (sort: AlbumSort, artistId?: number) =>
 export const album = (id: number) => invoke<AlbumDetail>("album", { id });
 export const listArtists = () => invoke<ArtistSummary[]>("list_artists");
 export const listTracks = (sort: AlbumSort) => invoke<Track[]>("list_tracks", { sort });
+export const unassignedTracks = () => invoke<Track[]>("unassigned_tracks");
 export const coverDir = () => invoke<string>("cover_dir");
 
 export const onScanProgress = (handler: (p: ScanProgress) => void): Promise<UnlistenFn> =>

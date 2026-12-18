@@ -19,33 +19,45 @@ pub async fn pick_folder(app: AppHandle) -> Result<Option<String>> {
     let picked = app
         .dialog()
         .file()
-        .set_title("Add a music folder")
+        .set_title("Choose your music folder")
         .blocking_pick_folder();
     Ok(picked
         .and_then(|p| p.into_path().ok())
         .and_then(|p| p.to_str().map(str::to_string)))
 }
 
-/// Adds a folder to the library and starts scanning it.
+/// Makes `path` the library folder and starts scanning it. The library has one
+/// folder: any other is removed from the library (its files are untouched).
+/// Edits are kept by path, so they come back if an old folder is chosen again.
 #[tauri::command]
-pub fn add_folder(
+pub fn set_library_folder(
     app: AppHandle,
     db: State<'_, Db>,
+    paths: State<'_, AppPaths>,
     scanner: State<'_, Scanner>,
     watcher: State<'_, FolderWatcher>,
     path: String,
 ) -> Result<library::Folder> {
+    let path = clean_folder_path(&path)?;
+    if !Path::new(&path).is_dir() {
+        return Err(Error::Invalid(format!("{path} is not a folder")));
+    }
     let folder = {
-        let conn = db.lock();
-        let existing: Vec<String> = library::list_folders(&conn)?
-            .into_iter()
-            .map(|f| f.path)
-            .collect();
-        let path = validate_new_folder(&path, &existing)?;
-        if !Path::new(&path).is_dir() {
-            return Err(Error::Invalid(format!("{path} is not a folder")));
+        let mut conn = db.lock();
+        // Windows paths are case-insensitive.
+        let same = |other: &str| other.to_lowercase() == path.to_lowercase();
+        for old in library::list_folders(&conn)? {
+            if !same(&old.path) {
+                scanner.forget(old.id);
+                library::remove_folder(&mut conn, old.id)?;
+            }
         }
-        library::add_folder(&conn, &path)?
+        let folder = match library::list_folders(&conn)?.into_iter().next() {
+            Some(kept) => kept,
+            None => library::add_folder(&conn, &path)?,
+        };
+        scanner::clean_cover_cache(&conn, &paths.covers)?;
+        folder
     };
     scanner.enqueue(&app, &[folder.id]);
     sync_watcher(&db, &watcher)?;
@@ -151,6 +163,12 @@ pub fn list_tracks(db: State<'_, Db>, sort: library::AlbumSort) -> Result<Vec<li
     library::list_tracks(&db.lock(), sort)
 }
 
+/// Tracks right in the library folder, which belong to no album.
+#[tauri::command]
+pub fn unassigned_tracks(db: State<'_, Db>) -> Result<Vec<library::Track>> {
+    library::unassigned_tracks(&db.lock())
+}
+
 /// Folder of the cached cover thumbnails, served through the asset protocol.
 #[tauri::command]
 pub fn cover_dir(paths: State<'_, AppPaths>) -> Result<String> {
@@ -179,10 +197,8 @@ fn sync_watcher(db: &Db, watcher: &FolderWatcher) -> Result<()> {
     Ok(())
 }
 
-/// Checks a folder path before adding it: absolute, and neither inside nor
-/// containing a folder that is already in the library (a file must belong to
-/// exactly one folder). Returns the path without a trailing separator.
-fn validate_new_folder(path: &str, existing: &[String]) -> Result<String> {
+/// Checks that a folder path is absolute and returns it without a trailing separator.
+fn clean_folder_path(path: &str) -> Result<String> {
     let trimmed = path.trim();
     let root_len = Path::new(trimmed)
         .components()
@@ -198,54 +214,25 @@ fn validate_new_folder(path: &str, existing: &[String]) -> Result<String> {
     if cleaned.is_empty() || !candidate.is_absolute() {
         return Err(Error::Invalid("choose a full folder path".into()));
     }
-
-    // Windows paths are case-insensitive.
-    let lower = |p: &str| Path::new(&p.to_lowercase()).to_path_buf();
-    let new = lower(cleaned);
-    for other in existing {
-        let old = lower(other);
-        if new == old {
-            return Err(Error::Invalid(format!("{other} is already in the library")));
-        }
-        if new.starts_with(&old) {
-            return Err(Error::Invalid(format!(
-                "{cleaned} is inside {other}, which is already in the library"
-            )));
-        }
-        if old.starts_with(&new) {
-            return Err(Error::Invalid(format!(
-                "{cleaned} contains {other}, which is already in the library"
-            )));
-        }
-    }
     Ok(cleaned.to_string())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::validate_new_folder;
-
-    fn existing() -> Vec<String> {
-        vec![r"D:\Music\Bandcamp".into()]
-    }
+    use super::clean_folder_path;
 
     #[test]
-    fn accepts_new_absolute_folders_and_trims_separators() {
+    fn accepts_absolute_folders_and_trims_separators() {
         assert_eq!(
-            validate_new_folder(r"D:\Music\CD rips\", &existing()).unwrap(),
+            clean_folder_path(r" D:\Music\CD rips\ ").unwrap(),
             r"D:\Music\CD rips"
         );
-        assert_eq!(validate_new_folder(r"E:\", &existing()).unwrap(), r"E:\");
-        // A sibling whose name starts the same is not nested.
-        assert!(validate_new_folder(r"D:\Music\Bandcamp 2", &existing()).is_ok());
+        assert_eq!(clean_folder_path(r"E:\").unwrap(), r"E:\");
     }
 
     #[test]
-    fn rejects_relative_duplicate_and_nested_folders() {
-        assert!(validate_new_folder("Music", &existing()).is_err());
-        assert!(validate_new_folder("  ", &existing()).is_err());
-        assert!(validate_new_folder(r"d:\music\BANDCAMP", &existing()).is_err());
-        assert!(validate_new_folder(r"D:\Music\Bandcamp\Artist", &existing()).is_err());
-        assert!(validate_new_folder(r"D:\Music", &existing()).is_err());
+    fn rejects_relative_and_empty_paths() {
+        assert!(clean_folder_path("Music").is_err());
+        assert!(clean_folder_path("  ").is_err());
     }
 }

@@ -8,7 +8,7 @@
   import NameDialog from "#lib/components/NameDialog.svelte";
   import TrackTable, { type TrackRowData } from "#lib/components/TrackTable.svelte";
   import * as api from "#lib/api/playlists.ts";
-  import { formatDuration, formatEdited, formatShort, plural } from "#lib/format.ts";
+  import { albumLabel, artSeed, formatDuration, formatEdited, formatShort, plural } from "#lib/format.ts";
   import { library } from "#lib/stores/library.svelte.ts";
   import { player } from "#lib/stores/player.svelte.ts";
   import { playlists } from "#lib/stores/playlists.svelte.ts";
@@ -54,10 +54,10 @@
       n: i + 1,
       title: e.track.title,
       artist: e.track.artist,
-      album: e.track.album,
+      album: albumLabel(e.track),
       format: formatShort(e.track),
       seconds: e.track.durationMs / 1000,
-      art: e.track.albumId,
+      art: artSeed(e.track),
       cover: library.coverSrc(e.track.coverHash),
     })),
   );

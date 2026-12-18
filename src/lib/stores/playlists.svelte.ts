@@ -1,6 +1,8 @@
-// The playlist list for the sidebar and pickers, reloaded on playlists://changed.
+// The playlist list for the sidebar and pickers, reloaded on playlists://changed
+// and on library://changed (tracks leaving the library leave their playlists too).
 
 import * as api from "#lib/api/playlists.ts";
+import { onLibraryChanged } from "#lib/api/library.ts";
 
 class PlaylistsStore {
   list = $state<api.Playlist[]>([]);
@@ -12,10 +14,12 @@ class PlaylistsStore {
   async start(): Promise<void> {
     if (this.started) return;
     this.started = true;
-    await api.onPlaylistsChanged(() => {
+    const changed = () => {
       this.version += 1;
       void this.refresh();
-    });
+    };
+    await api.onPlaylistsChanged(changed);
+    await onLibraryChanged(changed);
     await this.refresh();
   }
 

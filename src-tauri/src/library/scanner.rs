@@ -1,5 +1,8 @@
 //! Walks library folders, reads new or changed files and keeps the database in step.
 //!
+//! A library folder is read one level deep: files right in it are unassigned
+//! tracks, each direct subfolder is one album, and anything deeper is ignored.
+//!
 //! Scans run one folder at a time on a background thread with their own SQLite
 //! connection (WAL lets the UI keep reading meanwhile). Progress goes to the UI
 //! as `library://scan-progress` events.
@@ -15,7 +18,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use super::{covers, tags};
-use crate::db::{self, library, settings};
+use crate::db::{self, edits, library, settings};
 use crate::error::{Error, Result};
 
 pub const EVENT_PROGRESS: &str = "library://scan-progress";
@@ -30,6 +33,8 @@ const EMIT_EVERY: Duration = Duration::from_millis(150);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoundFile {
     pub path: String,
+    /// The album folder, or `None` for a file right in the library folder.
+    pub album_dir: Option<String>,
     pub size: u64,
     pub mtime: i64,
 }
@@ -90,68 +95,96 @@ pub struct Listing {
     pub unreadable: Vec<PathBuf>,
 }
 
-/// Lists FLAC and MP3 files under `root`. Symlinks are not followed, so loops are impossible.
+/// How many levels below `root` a path is: 0 for the root itself, 1 for what is
+/// right in it. `None` when the path is not under the root. Windows paths are
+/// case-insensitive, so a differently cased path still matches.
+pub fn depth(root: &Path, path: &Path) -> Option<usize> {
+    let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    path.strip_prefix(root)
+        .map(|rel| rel.components().count())
+        .or_else(|_| {
+            lower(path)
+                .strip_prefix(lower(root))
+                .map(|rel| rel.components().count())
+        })
+        .ok()
+}
+
+/// Lists the FLAC and MP3 files Onda reads in a library folder: the ones right
+/// in it and the ones in its direct subfolders. Symlinks are not followed.
 pub fn walk(root: &Path) -> Listing {
     let mut listing = Listing::default();
-    walk_into(root, &mut listing);
+    walk_into(root, root, &mut listing);
     listing.files.sort_by(|a, b| a.path.cmp(&b.path));
     listing
 }
 
-fn walk_into(root: &Path, listing: &mut Listing) {
-    let Listing {
-        files,
-        skipped,
-        unreadable,
-    } = listing;
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let entries = match fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(e) => {
-                skipped.push(Skipped {
-                    path: dir.display().to_string(),
-                    reason: format!("cannot open folder: {e}"),
-                });
-                unreadable.push(dir);
-                continue;
-            }
+/// Lists the audio files of `dir`, which is the library folder or one of its
+/// direct subfolders (an album). In the library folder, also its subfolders.
+fn walk_into(root: &Path, dir: &Path, listing: &mut Listing) {
+    let level = match depth(root, dir) {
+        Some(level @ (0 | 1)) => level,
+        _ => return,
+    };
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            listing.skipped.push(Skipped {
+                path: dir.display().to_string(),
+                reason: format!("cannot open folder: {e}"),
+            });
+            listing.unreadable.push(dir.to_path_buf());
+            return;
+        }
+    };
+    for entry in entries.filter_map(|e| e.ok()) {
+        let Ok(kind) = entry.file_type() else {
+            continue;
         };
-        for entry in entries.filter_map(|e| e.ok()) {
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            let path = entry.path();
-            if kind.is_dir() {
-                stack.push(path);
-            } else if kind.is_file() && tags::format_from_path(&path).is_some() {
-                match found_file(&path) {
-                    Ok(f) => files.push(f),
-                    Err(reason) => skipped.push(Skipped {
-                        path: path.display().to_string(),
-                        reason,
-                    }),
-                }
+        let path = entry.path();
+        if kind.is_dir() {
+            if level == 0 {
+                walk_into(root, &path, listing);
             }
+        } else if kind.is_file() {
+            push_file(root, &path, listing);
         }
     }
 }
 
-/// Lists the audio files at the given paths, which may be folders, files or
-/// paths that no longer exist. Paths inside another listed path are skipped.
-pub fn walk_paths(paths: &[PathBuf]) -> Listing {
+/// Adds `path` to the listing if it is an audio file Onda reads (at most one folder deep).
+fn push_file(root: &Path, path: &Path, listing: &mut Listing) {
+    if tags::format_from_path(path).is_none() {
+        return;
+    }
+    let album_dir = match depth(root, path) {
+        Some(1) => None,
+        Some(2) => match path.parent().and_then(Path::file_name) {
+            // Built from the root, so one album always has one spelling.
+            Some(name) => Some(root.join(name).to_string_lossy().into_owned()),
+            None => return,
+        },
+        _ => return,
+    };
+    match found_file(path, album_dir) {
+        Ok(f) => listing.files.push(f),
+        Err(reason) => listing.skipped.push(Skipped {
+            path: path.display().to_string(),
+            reason,
+        }),
+    }
+}
+
+/// Lists the audio files at the given paths inside the library folder `root`,
+/// which may be folders, files or paths that no longer exist. Paths inside
+/// another listed path are skipped, and so is anything too deep to be read.
+pub fn walk_paths(root: &Path, paths: &[PathBuf]) -> Listing {
     let mut listing = Listing::default();
     for path in outermost(paths) {
         if path.is_dir() {
-            walk_into(path, &mut listing);
-        } else if path.is_file() && tags::format_from_path(path).is_some() {
-            match found_file(path) {
-                Ok(f) => listing.files.push(f),
-                Err(reason) => listing.skipped.push(Skipped {
-                    path: path.display().to_string(),
-                    reason,
-                }),
-            }
+            walk_into(root, path, &mut listing);
+        } else if path.is_file() {
+            push_file(root, path, &mut listing);
         }
     }
     listing.files.sort_by(|a, b| a.path.cmp(&b.path));
@@ -172,7 +205,7 @@ pub fn outermost(paths: &[PathBuf]) -> Vec<&Path> {
     kept
 }
 
-fn found_file(path: &Path) -> std::result::Result<FoundFile, String> {
+fn found_file(path: &Path, album_dir: Option<String>) -> std::result::Result<FoundFile, String> {
     let path_str = path
         .to_str()
         .ok_or("file name is not valid Unicode")?
@@ -185,6 +218,7 @@ fn found_file(path: &Path) -> std::result::Result<FoundFile, String> {
         .map_or(0, |d| d.as_secs() as i64);
     Ok(FoundFile {
         path: path_str,
+        album_dir,
         size: meta.len(),
         mtime,
     })
@@ -268,7 +302,7 @@ pub fn scan_folder(
                     stored.extend(library::track_stamps_under(conn, folder.id, path)?);
                 }
             }
-            (walk_paths(paths), stored)
+            (walk_paths(Path::new(&folder.path), paths), stored)
         }
     };
     let Listing {
@@ -298,6 +332,7 @@ pub fn scan_folder(
             .collect();
 
         let tx = conn.transaction()?;
+        let mut batch_albums = HashSet::new();
         for (file, result) in read {
             state.processed += 1;
             let read = match result {
@@ -316,13 +351,16 @@ pub fn scan_folder(
                 &library::NewTrack {
                     path: file.path.clone(),
                     folder_id: folder.id,
-                    title: t.title,
-                    artist: t.artist,
-                    album_artist: t.album_artist,
-                    album: t.album,
-                    track_number: t.track_number,
-                    disc_number: t.disc_number,
-                    year: t.year,
+                    album_dir: file.album_dir.clone(),
+                    tags: library::TagValues {
+                        title: t.title,
+                        artist: t.artist,
+                        album: t.album,
+                        album_artist: t.album_artist,
+                        track_number: t.track_number,
+                        disc_number: t.disc_number,
+                        year: t.year,
+                    },
                     duration_ms: t.duration_ms,
                     format: t.format,
                     sample_rate: t.sample_rate,
@@ -338,8 +376,12 @@ pub fn scan_folder(
                 report.updated += 1;
             }
 
-            let album_id = library::track_album_id(&tx, track_id)?;
+            // Unassigned tracks have no album, so no cover to look for either.
+            let Some(album_id) = library::track_album_id(&tx, track_id)? else {
+                continue;
+            };
             albums_seen.insert(album_id);
+            batch_albums.insert(album_id);
             if !albums_with_cover.contains(&album_id)
                 && (library::album_has_cover(&tx, album_id)?
                     || attach_cover(
@@ -353,6 +395,9 @@ pub fn scan_folder(
             {
                 albums_with_cover.insert(album_id);
             }
+        }
+        for &album_id in &batch_albums {
+            edits::resolve_album(&tx, album_id)?;
         }
         tx.commit()?;
 
@@ -392,7 +437,12 @@ pub fn scan_folder(
             )?;
         }
     }
+    // An album that lost tracks may now have a shared album tag, or no longer.
+    let shrunk = library::album_ids_of(&tx, &diff.removed)?;
     report.removed = library::delete_tracks(&tx, &diff.removed)?;
+    for album_id in shrunk {
+        edits::resolve_album(&tx, album_id)?;
+    }
     library::prune_orphans(&tx)?;
     let prefer_flac = settings::get_or(&tx, SETTING_PREFER_FLAC, true)?;
     library::apply_prefer_flac(&tx, prefer_flac)?;
@@ -438,7 +488,7 @@ fn attach_cover(
                 Some(stored.width),
                 Some(stored.height),
             )?;
-            library::set_album_cover(conn, album_id, Some(cover_id))?;
+            library::set_found_cover(conn, album_id, Some(cover_id))?;
             return Ok(true);
         }
     }
@@ -446,8 +496,12 @@ fn attach_cover(
 }
 
 /// Deletes cached thumbnails of covers that are no longer in the database.
+/// Covers picked in Onda stay, even for albums that are gone for now.
 pub fn clean_cover_cache(conn: &Connection, cover_dir: &Path) -> Result<usize> {
-    let keep: HashSet<String> = library::cover_hashes(conn)?.into_iter().collect();
+    let keep: HashSet<String> = library::cover_hashes(conn)?
+        .into_iter()
+        .chain(edits::custom_cover_hashes(conn)?)
+        .collect();
     Ok(covers::clean_cache(cover_dir, &keep))
 }
 
@@ -697,6 +751,7 @@ mod tests {
     fn found(path: &str, size: u64, mtime: i64) -> FoundFile {
         FoundFile {
             path: path.into(),
+            album_dir: None,
             size,
             mtime,
         }
@@ -726,30 +781,150 @@ mod tests {
         assert!(empty.to_read.is_empty() && empty.removed.is_empty());
     }
 
+    /// File name and album folder name of each listed file.
+    fn names(files: &[FoundFile]) -> Vec<(String, Option<String>)> {
+        let name = |p: &str| {
+            Path::new(p)
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        };
+        files
+            .iter()
+            .map(|f| (name(&f.path), f.album_dir.as_deref().map(name)))
+            .collect()
+    }
+
     #[test]
-    fn walk_lists_only_audio_files() {
+    fn walk_reads_the_folder_and_its_direct_subfolders_only() {
         let root = temp_dir("walk");
-        let album = root.join("Artist").join("Album");
-        fs::create_dir_all(&album).unwrap();
-        write(&album.join("01.flac"), &Meta::default());
+        let album = root.join("Album");
+        let disc = album.join("Disc 2");
+        let nested = root.join("Artist").join("Album");
+        fs::create_dir_all(&disc).unwrap();
+        fs::create_dir_all(&nested).unwrap();
         write(&root.join("loose.MP3"), &Meta::default());
+        write(&album.join("01.flac"), &Meta::default());
+        write(&disc.join("02.flac"), &Meta::default());
+        write(&nested.join("03.flac"), &Meta::default());
         fs::write(album.join("cover.jpg"), b"x").unwrap();
         fs::write(album.join("notes.txt"), b"x").unwrap();
+
         let Listing { files, skipped, .. } = walk(&root);
-        let names: Vec<_> = files
-            .iter()
-            .map(|f| {
-                Path::new(&f.path)
-                    .file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .collect();
-        assert_eq!(names.len(), 2);
-        assert!(names.contains(&"01.flac".to_string()) && names.contains(&"loose.MP3".to_string()));
+        let mut found = names(&files);
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                ("01.flac".to_string(), Some("Album".to_string())),
+                ("loose.MP3".to_string(), None),
+            ]
+        );
         assert!(skipped.is_empty());
         assert!(files.iter().all(|f| f.size > 0 && f.mtime > 0));
+
+        // The watcher's paths follow the same rules.
+        let changed = [disc.join("02.flac"), nested.clone(), album.join("01.flac")];
+        assert_eq!(
+            names(&walk_paths(&root, &changed).files),
+            [("01.flac".to_string(), Some("Album".to_string()))]
+        );
+        assert_eq!(
+            names(&walk_paths(&root, std::slice::from_ref(&album)).files).len(),
+            1
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn depth_counts_levels_below_the_root_ignoring_case() {
+        let root = Path::new(r"D:\Music");
+        assert_eq!(depth(root, root), Some(0));
+        assert_eq!(depth(root, Path::new(r"D:\Music\a.flac")), Some(1));
+        assert_eq!(depth(root, Path::new(r"d:\MUSIC\Album\a.flac")), Some(2));
+        assert_eq!(depth(root, Path::new(r"D:\Music 2\a.flac")), None);
+    }
+
+    #[test]
+    fn edits_survive_rescans_and_custom_covers_stay_cached() {
+        let root = temp_dir("edits");
+        let cache = root.join("cache");
+        let music = root.join("music");
+        let album = music.join("Overpass Hymn");
+        fs::create_dir_all(&album).unwrap();
+        let meta = |title, n| Meta {
+            title: Some(title),
+            artist: Some("The Drain Choir"),
+            album: Some("Overpass Hymn"),
+            track: Some(n),
+            ..Meta::default()
+        };
+        write(&album.join("01.flac"), &meta("Underpass Choir", 1));
+        write(&album.join("02.flac"), &meta("Signal Fires", 2));
+        write(&music.join("single.mp3"), &meta("Loose Single", 1));
+
+        let mut conn = db::open_in_memory().unwrap();
+        let folder = library::add_folder(&conn, music.to_str().unwrap()).unwrap();
+        scan_folder(&mut conn, &folder, None, &cache, &mut |_| {}).unwrap();
+        let album_id = library::list_albums(&conn, library::AlbumSort::Title).unwrap()[0].id;
+        let tracks = library::album_tracks(&conn, album_id).unwrap();
+        assert_eq!(library::unassigned_tracks(&conn).unwrap().len(), 1);
+
+        edits::edit_tracks(
+            &conn,
+            &[tracks[0].id],
+            &edits::TrackEdit {
+                title: Some("Underpass Choir (Live)".into()),
+                ..edits::TrackEdit::default()
+            },
+        )
+        .unwrap();
+        edits::edit_album(
+            &conn,
+            album_id,
+            &edits::AlbumEdit {
+                artist: Some("Drain Choir".into()),
+                year: Some(Some(2023)),
+                ..edits::AlbumEdit::default()
+            },
+        )
+        .unwrap();
+        let picked = covers::store(&png_bytes(500, 500), &cache).unwrap();
+        edits::set_custom_cover(&conn, album_id, Some(picked.hash.clone())).unwrap();
+
+        // A retagged file is read again; the edits still apply on top.
+        std::thread::sleep(Duration::from_millis(1100));
+        write(&album.join("01.flac"), &meta("Underpass Choir", 7));
+        scan_folder(&mut conn, &folder, None, &cache, &mut |_| {}).unwrap();
+        let shown = library::get_album(&conn, album_id).unwrap();
+        assert_eq!(shown.artist, "Drain Choir");
+        assert_eq!(shown.year, Some(2023));
+        assert_eq!(shown.cover_hash.as_deref(), Some(picked.hash.as_str()));
+        let first = library::get_track(&conn, tracks[0].id).unwrap();
+        assert_eq!(first.title, "Underpass Choir (Live)");
+        assert_eq!(first.track_number, Some(7));
+
+        // While the album is gone, its edit and picked cover are kept for its return.
+        let moved = root.join("elsewhere");
+        fs::rename(&album, &moved).unwrap();
+        scan_folder(&mut conn, &folder, None, &cache, &mut |_| {}).unwrap();
+        assert!(
+            library::list_albums(&conn, library::AlbumSort::Title)
+                .unwrap()
+                .is_empty()
+        );
+        clean_cover_cache(&conn, &cache).unwrap();
+        assert!(covers::thumbnail_path(&cache, &picked.hash, 300).exists());
+        fs::rename(&moved, &album).unwrap();
+        scan_folder(&mut conn, &folder, None, &cache, &mut |_| {}).unwrap();
+        let back = &library::list_albums(&conn, library::AlbumSort::Title).unwrap()[0];
+        assert_eq!(back.artist, "Drain Choir");
+        assert_eq!(back.cover_hash.as_deref(), Some(picked.hash.as_str()));
+
+        // Restoring the cover shows none again (the files have no picture).
+        edits::set_custom_cover(&conn, back.id, None).unwrap();
+        assert_eq!(library::get_album(&conn, back.id).unwrap().cover_hash, None);
         let _ = fs::remove_dir_all(root);
     }
 

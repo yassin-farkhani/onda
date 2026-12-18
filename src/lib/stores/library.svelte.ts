@@ -65,20 +65,23 @@ class LibraryStore {
     }
   }
 
-  async pickAndAdd(): Promise<void> {
-    const path = await api.pickFolder();
-    if (path) await this.add([path]);
+  /** Asks for the library folder with the system picker. */
+  async pickFolder(): Promise<void> {
+    try {
+      const path = await api.pickFolder();
+      if (path) await this.setFolder(path);
+    } catch (e) {
+      this.error = String(e);
+    }
   }
 
-  /** Adds folders (from the picker or a drop). Shows the first error, if any. */
-  async add(paths: string[]): Promise<void> {
+  /** Makes `path` the library folder (from the picker or a drop), replacing the previous one. */
+  async setFolder(path: string): Promise<void> {
     this.error = null;
-    for (const path of paths) {
-      try {
-        await api.addFolder(path);
-      } catch (e) {
-        this.error = String(e);
-      }
+    try {
+      await api.setLibraryFolder(path);
+    } catch (e) {
+      this.error = String(e);
     }
     await this.refresh();
   }

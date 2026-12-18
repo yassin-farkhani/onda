@@ -20,7 +20,13 @@ One local file, no service to run, fast enough for very large libraries, with FT
 
 ## Local files are read-only
 
-Onda never writes to the music. Metadata fixes belong in a tagger. This keeps the library safe from bugs in the app.
+Onda never writes to the music. This keeps the library safe from bugs in the app.
+
+## One music folder, read one level deep
+
+The library is one folder chosen by the owner. Files right in it are listed as unassigned, each folder directly inside it is one album, and anything deeper is not read. The folder layout is the owner's own way of grouping releases, so Onda follows it instead of regrouping files by their tags, which differ between stores and rips. An album's title is the album tag when all its tracks share one, otherwise the folder name; its artist is the shared album artist (or track artist), otherwise "Various artists".
+
+The cost: a release split into `CD1` and `CD2` subfolders is not read until it is flattened, with the disc number in the tags. When the same release exists as a FLAC folder and an MP3 folder, "Prefer FLAC over MP3" still hides the MP3 copy, matching albums by title and artist.
 
 ## iPhone through Subsonic + Amperfy, not a native app
 

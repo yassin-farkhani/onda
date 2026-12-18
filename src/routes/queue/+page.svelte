@@ -6,7 +6,7 @@
   import VirtualList from "#lib/components/VirtualList.svelte";
   import NameDialog from "#lib/components/NameDialog.svelte";
   import type { QueueEntry } from "#lib/api/player.ts";
-  import { formatDate, formatTime, plural } from "#lib/format.ts";
+  import { albumLabel, artSeed, formatDate, formatTime, plural } from "#lib/format.ts";
   import { player } from "#lib/stores/player.svelte.ts";
   import { library } from "#lib/stores/library.svelte.ts";
   import { menu } from "#lib/stores/menu.svelte.ts";
@@ -133,12 +133,12 @@
     <section class="block" aria-labelledby="now-label">
       <h2 id="now-label" class="section-label">Now playing</h2>
       <div class="row current">
-        <span class="thumb"><Cover art={current.albumId} src={library.coverSrc(current.coverHash)} /></span>
+        <span class="thumb"><Cover art={artSeed(current)} src={library.coverSrc(current.coverHash)} /></span>
         <span class="main">
           <span class="title">{current.title}</span>
           <span class="artist">{current.artist}</span>
         </span>
-        <span class="album">{current.album}</span>
+        <span class="album">{albumLabel(current)}</span>
         <span class="time">{formatTime(positionS)} / {formatTime(durationS)}</span>
       </div>
     </section>
@@ -182,12 +182,12 @@
               >
                 <Icon name="drag" size={20} />
               </button>
-              <span class="thumb"><Cover art={entry.track.albumId} src={library.coverSrc(entry.track.coverHash)} /></span>
+              <span class="thumb"><Cover art={artSeed(entry.track)} src={library.coverSrc(entry.track.coverHash)} /></span>
               <span class="main">
                 <span class="title">{entry.track.title}</span>
                 <span class="artist">{entry.track.artist}</span>
               </span>
-              <span class="album">{entry.track.album}</span>
+              <span class="album">{albumLabel(entry.track)}</span>
               <span class="time">{formatTime(entry.track.durationMs / 1000)}</span>
               <button
                 type="button"

@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn mosaic_takes_distinct_album_covers_in_order() {
-        use crate::db::library::{CoverSource, set_album_cover, track_album_id, upsert_cover};
+        use crate::db::library::{CoverSource, set_found_cover, track_album_id, upsert_cover};
         let conn = open_in_memory().unwrap();
         let folder = add_folder(&conn, r"D:\Music").unwrap();
         let track = |path: &str, album: &str| {
@@ -369,7 +369,12 @@ mod tests {
         );
         for (t, hash) in [(a1, "ha"), (b, "hb")] {
             let cover = upsert_cover(&conn, hash, CoverSource::File, None, None).unwrap();
-            set_album_cover(&conn, track_album_id(&conn, t).unwrap(), Some(cover)).unwrap();
+            set_found_cover(
+                &conn,
+                track_album_id(&conn, t).unwrap().unwrap(),
+                Some(cover),
+            )
+            .unwrap();
         }
         let mut conn = conn;
         let p = create(&conn, "Mix").unwrap();

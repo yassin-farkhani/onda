@@ -52,7 +52,7 @@
         n: multiDisc ? `${t.discNumber ?? 1}-${n}` : n,
         title: t.title,
         artist: t.artist,
-        album: t.album,
+        album: t.album ?? "",
         format: "",
         seconds: t.durationMs / 1000,
       };

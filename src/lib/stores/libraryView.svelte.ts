@@ -5,7 +5,7 @@
 import * as api from "#lib/api/library.ts";
 import { library } from "./library.svelte.ts";
 
-export type LibraryTab = "albums" | "artists" | "tracks" | "folders";
+export type LibraryTab = "albums" | "artists" | "tracks" | "unassigned" | "folder";
 
 class LibraryViewStore {
   tab = $state<LibraryTab>("albums");
@@ -17,10 +17,12 @@ class LibraryViewStore {
   albums = $state<api.AlbumSummary[]>([]);
   artists = $state<api.ArtistSummary[]>([]);
   tracks = $state<api.Track[]>([]);
+  /** Tracks right in the library folder, which belong to no album. */
+  unassigned = $state<api.Track[]>([]);
   error = $state<string | null>(null);
 
   // What each list was loaded for; reloaded when it no longer matches.
-  private loadedFor = { albums: "", artists: "", tracks: "" };
+  private loadedFor = { albums: "", artists: "", tracks: "", unassigned: "" };
 
   showArtist(id: number, name: string) {
     this.artist = { id, name };
@@ -30,7 +32,7 @@ class LibraryViewStore {
   /** Loads the data of the current tab if the view or the library changed since. */
   async load(): Promise<void> {
     const tab = this.tab;
-    if (tab === "folders") return;
+    if (tab === "folder") return;
     const key = `${library.version}|${this.sort}|${this.artist?.id ?? ""}`;
     if (this.loadedFor[tab] === key) return;
     this.loadedFor[tab] = key;
@@ -43,6 +45,9 @@ class LibraryViewStore {
       } else if (tab === "artists") {
         const artists = await api.listArtists();
         if (current()) this.artists = artists;
+      } else if (tab === "unassigned") {
+        const tracks = await api.unassignedTracks();
+        if (current()) this.unassigned = tracks;
       } else {
         const tracks = await api.listTracks(this.sort);
         if (current()) this.tracks = tracks;

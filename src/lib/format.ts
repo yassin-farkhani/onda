@@ -86,3 +86,13 @@ export function formatEdited(unixSeconds: number, now = new Date()): string {
   if (days === 1) return "yesterday";
   return formatDate(unixSeconds);
 }
+
+/** What a track shows as its album: files right in the library folder have none. */
+export function albumLabel(t: Pick<Track, "album">): string {
+  return t.album ?? "Unassigned";
+}
+
+/** Seed for a track's placeholder art: its album's, or its own when unassigned. */
+export function artSeed(t: Pick<Track, "albumId" | "id">): number {
+  return t.albumId ?? t.id;
+}

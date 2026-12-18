@@ -5,6 +5,7 @@
   import { formatChip, formatTime } from "#lib/format.ts";
   import { player } from "#lib/stores/player.svelte.ts";
   import { library } from "#lib/stores/library.svelte.ts";
+  import { libraryView } from "#lib/stores/libraryView.svelte.ts";
 
   const track = $derived(player.track);
   const duration = $derived(track ? Math.floor(track.durationMs / 1000) : 0);
@@ -15,7 +16,15 @@
 <footer class="player" aria-label="Player">
   <div class="track">
     {#if track}
-      <a class="cover" href="/album/{track.albumId}" aria-label="Open album {track.album}">
+      {@const albumId = track.albumId}
+      <a
+        class="cover"
+        href={albumId === null ? "/" : `/album/${albumId}`}
+        aria-label={track.album === null ? "Show unassigned tracks" : `Open album ${track.album}`}
+        onclick={() => {
+          if (albumId === null) libraryView.tab = "unassigned";
+        }}
+      >
         <Cover src={library.coverSrc(track.coverHash)} />
       </a>
       <div class="text">

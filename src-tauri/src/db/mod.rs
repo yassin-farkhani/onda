@@ -1,5 +1,6 @@
 //! The library database: SQLite in WAL mode with FTS5 search.
 
+pub mod edits;
 pub mod library;
 pub mod playlists;
 pub mod schema;

@@ -16,7 +16,8 @@ pub struct TrackTags {
     pub title: String,
     pub artist: String,
     pub album_artist: Option<String>,
-    pub album: String,
+    /// `None` when untagged; the album folder's name stands in for it then.
+    pub album: Option<String>,
     pub track_number: Option<u32>,
     pub disc_number: Option<u32>,
     pub year: Option<i32>,
@@ -67,8 +68,8 @@ pub fn read(path: &Path) -> Result<ReadFile, String> {
     Ok(ReadFile { tags, cover })
 }
 
-/// Maps lofty's view of a file to Onda's, with fallbacks for missing tags:
-/// the file name for the title, "Unknown artist", and the folder name for the album.
+/// Maps lofty's view of a file to Onda's, with fallbacks for a missing title
+/// (the file name) and artist ("Unknown artist").
 pub fn map(file: &TaggedFile, path: &Path, format: Format) -> TrackTags {
     let tag = file.primary_tag().or_else(|| file.first_tag());
     let text = |get: fn(&Tag) -> Option<std::borrow::Cow<'_, str>>| {
@@ -84,12 +85,7 @@ pub fn map(file: &TaggedFile, path: &Path, format: Format) -> TrackTags {
     let album_artist = tag
         .and_then(|t| t.get_string(ItemKey::AlbumArtist))
         .and_then(clean);
-    let album = text(|t| t.album()).unwrap_or_else(|| {
-        path.parent()
-            .and_then(|p| p.file_name())
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Unknown album".to_string())
-    });
+    let album = text(|t| t.album());
     let year = tag.and_then(|t| {
         t.date()
             .map(|d| i32::from(d.year))
@@ -273,7 +269,7 @@ mod tests {
         assert_eq!(t.title, "Overpass Hymn");
         assert_eq!(t.artist, "The Drain Choir");
         assert_eq!(t.album_artist.as_deref(), Some("The Drain Choir"));
-        assert_eq!(t.album, "Overpass Hymn");
+        assert_eq!(t.album.as_deref(), Some("Overpass Hymn"));
         assert_eq!(
             (t.track_number, t.disc_number, t.year),
             (Some(2), Some(1), Some(2022))
@@ -301,8 +297,8 @@ mod tests {
         );
         let t = read(&path).unwrap().tags;
         assert_eq!(
-            (t.title.as_str(), t.artist.as_str(), t.album.as_str()),
-            ("Tunnel Radio", "Neon Orchard", "Soft Hazard")
+            (t.title.as_str(), t.artist.as_str(), t.album.as_deref()),
+            ("Tunnel Radio", "Neon Orchard", Some("Soft Hazard"))
         );
         assert_eq!(
             (t.track_number, t.year, t.album_artist),
@@ -319,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn falls_back_to_file_and_folder_names() {
+    fn falls_back_to_file_name_and_unknown_artist() {
         let dir = temp_dir("tags-empty").join("Night Bus Theory");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("03 Nightline.flac");
@@ -327,7 +323,7 @@ mod tests {
         let t = read(&path).unwrap().tags;
         assert_eq!(t.title, "03 Nightline");
         assert_eq!(t.artist, UNKNOWN_ARTIST);
-        assert_eq!(t.album, "Night Bus Theory");
+        assert_eq!(t.album, None);
         assert_eq!((t.track_number, t.year), (None, None));
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }

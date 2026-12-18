@@ -1,4 +1,4 @@
-<!-- Empty-library screen (design/screens/first-run.png): add folders and watch the first scan. -->
+<!-- Empty-library screen (design/screens/first-run.png): choose the music folder and watch the first scan. -->
 <script lang="ts">
   import { onMount } from "svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -20,7 +20,9 @@
       else if (type === "leave") dragging = false;
       else if (type === "drop") {
         dragging = false;
-        void library.add(event.payload.paths);
+        const { paths } = event.payload;
+        if (paths.length === 1) void library.setFolder(paths[0]);
+        else library.error = "Drop one folder: Onda reads your music from a single folder.";
       }
     });
     return () => void unlisten.then((fn) => fn());
@@ -48,8 +50,9 @@
   <header class="intro">
     <PageTitle>Welcome to Onda</PageTitle>
     <p>
-      Point Onda at the folders where you keep your music. It reads FLAC and MP3, keeps watching for new
-      files and never changes the originals.
+      Choose the folder where you keep your music. Each folder inside it becomes an album, and files right in
+      it are listed as unassigned. Onda reads FLAC and MP3, keeps watching for new files and never changes the
+      originals.
     </p>
   </header>
 
@@ -58,9 +61,9 @@
   {/if}
 
   <div class="columns">
-    <Panel title="Your folders">
+    <Panel title="Your music folder">
       {#if library.folders.length === 0}
-        <p class="empty">No folders yet.</p>
+        <p class="empty">No folder yet.</p>
       {:else}
         <ul class="folders">
           {#each library.folders as folder (folder.id)}
@@ -128,17 +131,18 @@
 
       <div class="facts">
         <span class="onda-chip">FLAC · MP3</span>
+        <span class="onda-chip">One folder per album</span>
         <span class="onda-chip">Covers from tags or folder.jpg</span>
         <span class="onda-chip">Read-only</span>
       </div>
     </Panel>
 
-    <section class="drop" class:is-dragging={dragging} aria-label="Add a music folder">
+    <section class="drop" class:is-dragging={dragging} aria-label="Choose your music folder">
       <span class="drop__icon" aria-hidden="true"><span><Icon name="folder-plus" size={32} /></span></span>
-      <h2 class="drop__title">Drop a music folder here</h2>
-      <p class="drop__hint">or pick one from disk</p>
-      <button type="button" class="onda-btn onda-btn--primary" onclick={() => library.pickAndAdd()}>
-        <span><Icon name="plus" size={20} />Add folder</span>
+      <h2 class="drop__title">Drop your music folder here</h2>
+      <p class="drop__hint">or pick it from disk</p>
+      <button type="button" class="onda-btn onda-btn--primary" onclick={() => library.pickFolder()}>
+        <span><Icon name="folder" size={20} />Choose folder</span>
       </button>
     </section>
   </div>

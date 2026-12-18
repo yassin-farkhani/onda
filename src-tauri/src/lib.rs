@@ -82,7 +82,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::library::pick_folder,
-            commands::library::add_folder,
+            commands::library::set_library_folder,
             commands::library::list_folders,
             commands::library::remove_folder,
             commands::library::rescan,
@@ -93,6 +93,7 @@ pub fn run() {
             commands::library::album,
             commands::library::list_artists,
             commands::library::list_tracks,
+            commands::library::unassigned_tracks,
             commands::library::cover_dir,
             commands::playlists::list_playlists,
             commands::playlists::playlist,
