@@ -40,6 +40,7 @@ Ask before adding any dependency that is not listed here. Prefer the standard li
 - **The music files are read-only.** Never write, rename, move or retag a user's file.
 - **Identity**: a track is its absolute path. Store size and mtime to detect changes. When the same release exists as FLAC and MP3, prefer FLAC (setting, on by default).
 - **One music folder, read one level deep**: files right in it are unassigned tracks, and each direct subfolder is one album. Deeper folders are not read. An album's title is its tracks' album tag when they all share one, otherwise the folder name.
+- **Edits stay in Onda**: track and album details (and an album's cover) can be edited in the app. Edits are stored in the database by path, applied on top of the tags, and never written to the files.
 - **Covers**: use the embedded picture first, then `cover.jpg`, `folder.jpg` or `front.jpg` in the album folder. Cache resized thumbnails (300 px and 600 px) in the app cache dir and load them through Tauri's asset protocol, with its scope limited to that dir.
 - **Data locations**: database, cache and settings under Tauri's app data, cache and config dirs. Never next to the music.
 - **Long lists** use a small virtual-list component written for the project, so libraries of any size scroll smoothly.

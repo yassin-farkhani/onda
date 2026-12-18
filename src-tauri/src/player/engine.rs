@@ -40,6 +40,8 @@ pub enum Command {
         shuffle: bool,
     },
     PlayNext(Vec<Track>),
+    /// Newer copies of queued tracks, after their details were edited.
+    Refresh(Vec<Track>),
     Add(Vec<Track>),
     Remove(u64),
     Move {
@@ -236,6 +238,7 @@ impl Worker {
                 self.load_current(true);
             }
             Command::PlayNext(tracks) => self.queue.play_next(tracks),
+            Command::Refresh(tracks) => self.queue.refresh(&tracks),
             Command::Add(tracks) => self.queue.add(tracks),
             Command::Remove(entry_id) => {
                 if self.queue.remove(entry_id) {

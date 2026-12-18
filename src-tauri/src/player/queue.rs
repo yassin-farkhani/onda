@@ -344,6 +344,21 @@ impl Queue {
         }
     }
 
+    /// Replaces the queued copies of these tracks (after their details were
+    /// edited). The order and the current entry stay as they are.
+    pub fn refresh(&mut self, tracks: &[Track]) {
+        let by_id: HashMap<i64, &Track> = tracks.iter().map(|t| (t.id, t)).collect();
+        for entry in &mut self.entries {
+            // SQLite may give the id of a track that left the library to a new
+            // one, so the path has to match too.
+            if let Some(track) = by_id.get(&entry.track.id)
+                && track.path == entry.track.path
+            {
+                entry.track = (*track).clone();
+            }
+        }
+    }
+
     /// Track ids in queue order, for saving the queue as a playlist.
     pub fn track_ids(&self) -> Vec<i64> {
         self.entries.iter().map(|e| e.track.id).collect()
@@ -540,6 +555,26 @@ pub(crate) mod tests {
         q.move_entry(entry_id(&q, 2), 99);
         assert_eq!(order(&q), [4, 1, 3, 2]);
         assert_eq!(q.index(), Some(3));
+    }
+
+    #[test]
+    fn refresh_replaces_queued_copies_only() {
+        let mut q = queue(&[1, 2, 1], 1);
+        let mut edited = track(1);
+        edited.title = "Edited".into();
+        // Track 2's id now belongs to another file.
+        let mut reused = track(2);
+        reused.path = r"D:\Music\other.flac".into();
+        reused.title = "Other".into();
+        q.refresh(&[edited, reused, track(9)]);
+        let titles: Vec<_> = q
+            .snapshot()
+            .entries
+            .into_iter()
+            .map(|e| e.track.title)
+            .collect();
+        assert_eq!(titles, ["Edited", "Track 2", "Edited"]);
+        assert_eq!((current(&q), q.len()), (Some(2), 3));
     }
 
     #[test]

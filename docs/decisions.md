@@ -28,6 +28,10 @@ The library is one folder chosen by the owner. Files right in it are listed as u
 
 The cost: a release split into `CD1` and `CD2` subfolders is not read until it is flattened, with the disc number in the tags. When the same release exists as a FLAC folder and an MP3 folder, "Prefer FLAC over MP3" still hides the MP3 copy, matching albums by title and artist.
 
+## Edits stay in Onda's database
+
+Track details (title, artist, track and disc number, year) and album details (title, artist, year, cover) can be edited in the app. Edits are stored in the database next to what the tags say, keyed by path, and applied on top of the tags; setting a field back to the tag's value removes the edit. The files are never written, so another player still shows the original tags, but no bug in Onda can damage the music. Keying by path means an edit survives rescans and the album or track leaving and coming back, and is lost only when the file or folder is renamed. A picked cover is copied into the cover cache as thumbnails; the picture itself is only read.
+
 ## iPhone through Subsonic + Amperfy, not a native app
 
 A native iOS app needs a Mac and Xcode. Free signing expires every 7 days, and keeping it longer means the paid developer program. A home-screen web app cannot reliably keep playing with the screen locked on iOS. Onda instead exposes a Subsonic/OpenSubsonic-compatible API and uses Amperfy (free, open source) on the phone: it streams and downloads for offline use, with lock-screen and background playback. A web version of Onda for the phone (phase 6) covers browsing and remote control in Onda's own style.

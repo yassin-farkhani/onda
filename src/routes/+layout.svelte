@@ -14,6 +14,8 @@
   import ContextMenu from "#lib/components/ContextMenu.svelte";
   import DragGhost from "#lib/components/DragGhost.svelte";
   import PlaylistPicker from "#lib/components/PlaylistPicker.svelte";
+  import TrackEditDialog from "#lib/components/TrackEditDialog.svelte";
+  import AlbumEditDialog from "#lib/components/AlbumEditDialog.svelte";
   import { topbar } from "#lib/stores/topbar.svelte.ts";
   import { library } from "#lib/stores/library.svelte.ts";
   import { player } from "#lib/stores/player.svelte.ts";
@@ -73,6 +75,8 @@
   <ContextMenu />
   <DragGhost />
   <PlaylistPicker />
+  <TrackEditDialog />
+  <AlbumEditDialog />
 </div>
 
 <style>

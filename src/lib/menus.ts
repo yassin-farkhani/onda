@@ -1,6 +1,7 @@
 // The context menus shared by several screens.
 
 import { album as loadAlbum } from "#lib/api/library.ts";
+import { editor } from "#lib/stores/editor.svelte.ts";
 import { menu } from "#lib/stores/menu.svelte.ts";
 import { player } from "#lib/stores/player.svelte.ts";
 import { playlistPicker } from "#lib/stores/playlistPicker.svelte.ts";
@@ -12,6 +13,7 @@ export function openTrackMenu(e: MouseEvent, ids: number[], extra: MenuItem[] = 
     { label: "Play next", icon: "next", action: () => player.playNext(ids) },
     { label: "Add to queue", icon: "queue", action: () => player.addToQueue(ids) },
     { label: "Add to playlist…", icon: "plus", action: () => playlistPicker.open(ids) },
+    { label: ids.length === 1 ? "Edit details…" : "Edit tracks…", icon: "edit", action: () => editor.editTracks(ids) },
     ...extra,
   ]);
 }
@@ -28,5 +30,7 @@ export function openAlbumMenu(e: MouseEvent, albumId: number): void {
     { label: "Play next", icon: "next", action: withTracks((ids) => player.playNext(ids)) },
     { label: "Add to queue", icon: "queue", action: withTracks((ids) => player.addToQueue(ids)) },
     { label: "Add to playlist…", icon: "plus", action: withTracks((ids) => playlistPicker.open(ids)) },
+    { label: "Edit album…", icon: "edit", action: () => editor.editAlbum(albumId) },
+    { label: "Edit tracks…", icon: "edit", action: withTracks((ids) => editor.editTracks(ids)) },
   ]);
 }

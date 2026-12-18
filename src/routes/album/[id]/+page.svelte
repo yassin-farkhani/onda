@@ -11,6 +11,7 @@
   import { player } from "#lib/stores/player.svelte.ts";
   import { openTrackMenu } from "#lib/menus.ts";
   import { playlistPicker } from "#lib/stores/playlistPicker.svelte.ts";
+  import { editor } from "#lib/stores/editor.svelte.ts";
   import { trackDrag } from "#lib/stores/trackDrag.svelte.ts";
   import { commonFolder, formatBytes, formatDate, formatQuality, plural } from "#lib/format.ts";
 
@@ -90,6 +91,9 @@
         </button>
         <button type="button" class="onda-btn" disabled={tracks.length === 0} onclick={() => playlistPicker.open(ids)}>
           <Icon name="plus" size={20} />Add to playlist
+        </button>
+        <button type="button" class="onda-btn" onclick={() => album && editor.editAlbum(album.id)}>
+          <Icon name="edit" size={20} />Edit
         </button>
       </div>
     </div>

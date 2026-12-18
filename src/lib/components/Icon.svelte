@@ -26,6 +26,7 @@
     more: "M5 12h.01 M12 12h.01 M19 12h.01",
     download: "M12 4v11 M7 10l5 5 5-5 M5 20h14",
     disc: "M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14 M12 10.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3",
+    edit: "M4 20l1-5L15.5 4.5l4 4L9 19z M13 7l4 4",
   } as const;
 
   const filled = {
